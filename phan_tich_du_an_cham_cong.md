@@ -5,7 +5,7 @@ HỌC PHẦN: MẠNG MÁY TÍNH / LẬP TRÌNH MẠNG
 ĐỀ TÀI:
 XÂY DỰNG HỆ THỐNG QUẢN LÝ VÀ CHẤM CÔNG TRỰC TUYẾN ĐỊNH VỊ GEOFENCING THỜI GIAN THỰC CHO QUÁN HAWA'S FOOD ĐÀ NẴNG
 
-| Người hướng dẫn khoa học:  TS. Đặng Hùng Vĩ Tên nhóm thực hiện:  Huan rose và dong bon Lớp:  23CT1          Khóa:  2023 Nhóm sinh viên thực hiện (5 thành viên): 1. Ngô Đức An (Trưởng nhóm - MSSV: 114534) - Phân hệ MOD-01 & An ninh mạng 2. Nguyễn Văn Nguyên (Thành viên - MSSV: 115201) - Phân hệ MOD-02 & CSDL ERD 3. Trần Đức Trí (Thành viên - MSSV: 114889) - Phân hệ MOD-03 & Thuật toán xếp ca 4. Nguyễn Ngọc Thương (Thành viên - MSSV: 115042) - Phân hệ MOD-05 & Đối soát Excel 5. Vũ Huy Hoàng (Thành viên - MSSV: 114776) - Phân hệ MOD-04 & Geofencing / WebSocket |
+| Người hướng dẫn khoa học:  TS. Đặng Hùng Vĩ Lớp:  23CT1          Khóa:  2023 Nhóm sinh viên thực hiện (5 thành viên): 1. Ngô Đức An (Trưởng nhóm - MSSV: 114534) - Phân hệ MOD-01 & An ninh mạng 2. Nguyễn Văn Nguyên (Thành viên - MSSV: 115201) - Phân hệ MOD-02 & CSDL ERD 3. Trần Đức Trí (Thành viên - MSSV: 114889) - Phân hệ MOD-03 & Thuật toán xếp ca 4. Nguyễn Ngọc Thương (Thành viên - MSSV: 115042) - Phân hệ MOD-05 & Đối soát Excel 5. Vũ Huy Hoàng (Thành viên - MSSV: 114776) - Phân hệ MOD-04 & Geofencing / WebSocket |
 | --- |
 
 Đà Nẵng, năm 2026
@@ -722,7 +722,7 @@ Báo cáo phân tích và thiết kế đồ án môn học “Xây dựng hệ 
 3. Về mặt tổ chức dữ liệu & Tài liệu kỹ thuật:
 - Xây dựng mô hình CSDL gồm 8 bảng đạt chuẩn hóa 3NF, phân cấp Gốc – Cành – Lá khoa học và cơ chế bảo toàn toàn vẹn giao dịch ACID.
 - Xây dựng bộ hồ sơ kỹ thuật đồng bộ 100% gồm: Đặc tả SRS, Từ điển dữ liệu, Ma trận CRUD, 6 Luồng dữ liệu, 16 Test Cases và tệp vẽ kỹ thuật trực quan 10 trang [HAWAS_FOOD_HOAN_CHINH_10_TRANG.drawio](file:///d:/MMT/HAWAS_FOOD_HOAN_CHINH_10_TRANG.drawio).
-Hồ sơ thiết kế này là nền tảng vững chắc để nhóm "Huan rose và dong bon" triển khai lập trình sản phẩm thực tế, thực nghiệm bắt gói tin mạng bằng Wireshark và bảo vệ thành công đồ án với điểm số tối đa.
+Hồ sơ thiết kế này là nền tảng vững chắc để nhóm sinh viên Lớp 23CT1 triển khai lập trình sản phẩm thực tế, thực nghiệm bắt gói tin mạng bằng Wireshark và bảo vệ thành công đồ án với điểm số tối đa.
 TÀI LIỆU THAM KHẢO
 1. RFC 6455 – The WebSocket Protocol, Internet Engineering Task Force (IETF). Tham khảo đặc tả kỹ thuật khung truyền dữ liệu TCP Full-duplex và quá trình bắt tay nâng cấp giao thức  HTTP Upgrade: websocket .
 2. RFC 7519 – JSON Web Token (JWT), Internet Engineering Task Force (IETF). Tham khảo cơ chế tạo chữ ký số phi trạng thái phục vụ xác thực an toàn người dùng qua mạng.

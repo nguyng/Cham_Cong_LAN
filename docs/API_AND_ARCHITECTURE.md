@@ -1,7 +1,7 @@
 # Kiến Trúc Và API — Hệ Thống Chấm Công Hawa's Food Đà Nẵng
 
 > **Dự án**: Xây dựng hệ thống quản lý và chấm công trực tuyến định vị Geofencing thời gian thực cho Quán Hawa's Food Đà Nẵng  
-> **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ — Nhóm: Huan rose và dong bon (Lớp 23CT1)  
+> **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ — Lớp 23CT1 (Khóa 2023)  
 > **Tài liệu tham chiếu**: [BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx](../BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx), [phan_tich_du_an_cham_cong.md](../phan_tich_du_an_cham_cong.md), [Module_ChamCong_LAN.md](../Module_ChamCong_LAN.md)
 
 ---

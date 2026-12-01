@@ -3,7 +3,7 @@
 > **Học phần**: Mạng máy tính / Lập trình mạng — Khoa Công Nghệ Thông Tin, Trường Đại học Kiến Trúc Đà Nẵng  
 > **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ  
 > **Đơn vị ứng dụng thực tế**: Quán Hawa's Food Đà Nẵng  
-> **Nhóm thực hiện**: Huan rose và dong bon (Lớp 23CT1 — Khóa 2023)  
+> **Lớp**: 23CT1 — **Khóa**: 2023  
 > **Thành viên nhóm**:
 > 1. Ngô Đức An (Trưởng nhóm - MSSV: 114534) - Phân hệ MOD-01 & An ninh mạng
 > 2. Nguyễn Văn Nguyên (Thành viên - MSSV: 115201) - Phân hệ MOD-02 & CSDL ERD
@@ -234,16 +234,17 @@ docs/            Tài liệu chi tiết
 dist_portable/   Ba gói portable, không commit lên Git
 ```
 
-Các tệp lớn đã được tách theo trách nhiệm để dễ bảo trì và trình bày đồ án:
+Các tệp lớn đã được tổ chức chuẩn theo mô hình **Client–Server kết hợp MVC (Model – View – Controller)** và tách rõ theo 5 phân hệ để dễ bảo trì và trình bày đồ án:
 
-- `server/app/api/application.py`: khởi tạo FastAPI, lifecycle và ghép router.
-- `server/app/api/common.py`: kiểm tra phạm vi, chuyển đổi dữ liệu và audit dùng chung.
-- `server/app/api/routes/attendance.py`, `leave.py`, `reporting.py`: API chấm công, nghỉ phép,
-  bảng lương và báo cáo được tách theo domain.
-- `client/app/ui/main_window.py`: khung cửa sổ và điều hướng.
-- `client/app/ui/catalog.py`: tên trang, cột bảng và nhãn trạng thái.
-- `client/app/ui/attendance_portal.py`, `leave_portal.py`, `payroll_ui.py`: nghiệp vụ giao diện
-  chấm công, nghỉ phép và bảng lương.
+- **Server MVC (`server/app/`)**:
+  - `server/app/models/entities.py` & `server/app/schemas/api.py`: Tầng **Model & Schema** (22 thực thể ORM SQLAlchemy & Pydantic DTO).
+  - `server/app/services/`: Tầng **Model Service (Nghiệp vụ & Truy xuất CSDL)** tách riêng theo domain: `auth_service.py`, `organization_service.py`, `attendance.py`, `geofencing.py`, `payroll.py`, `reporting.py`, `security_service.py`, `system_admin_service.py`, `discovery.py`, `backup.py`.
+  - `server/app/controllers/` & `server/app/api/routes/`: Tầng **Controller (Điều phối HTTP/WebSocket Request)**: `auth_controller.py`, `organization_controller.py`, `attendance_controller.py`, `leave_controller.py`, `security_controller.py`, `admin_reporting_controller.py`.
+  - `server/app/api/application.py`: Khởi tạo FastAPI, lifecycle và ghép router từ các MVC Controller.
+- **Client/Admin MVC (`client/app/`)**:
+  - `client/app/models/client_state.py` & `client/app/ui/catalog.py`: Tầng **Client Model** (cấu trúc trang, ánh xạ endpoint, trạng thái và định dạng dữ liệu).
+  - `client/app/views/` & `client/app/ui/`: Tầng **View (Giao diện PySide6)**: `dashboard_view.py`, `main_window.py`, `login.py`, `dialogs.py`, `payroll_ui.py`, `style.py`.
+  - `client/app/controllers/`: Tầng **Client Controller (Xử lý sự kiện UI & Gọi API/WebSocket)**: `attendance_controller.py`, `organization_controller.py`, `leave_controller.py`, `security_admin_controller.py`, `reporting_payroll_controller.py`.
 
 Không commit `server/.env`, `client/config.json`, database SQLite hoặc bản sao
 lưu. Không xóa `dist_portable/AttendanceServer/data` nếu còn dữ liệu cần giữ.

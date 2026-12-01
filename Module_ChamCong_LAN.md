@@ -5,7 +5,7 @@
 > **Đơn vị đào tạo**: Khoa Công Nghệ Thông Tin — Trường Đại học Kiến Trúc Đà Nẵng  
 > **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ  
 > **Đơn vị ứng dụng thực tế**: Quán Hawa's Food Đà Nẵng (Chuỗi F&B ẩm thực nhanh và giải khát)  
-> **Tên nhóm thực hiện**: Huan rose và dong bon — **Lớp**: 23CT1 — **Khóa**: 2023  
+> **Lớp**: 23CT1 — **Khóa**: 2023  
 > **Kiến trúc mạng**: Client – Server tập trung (Web Mobile / Desktop App + RESTful API HTTPS + Live WebSocket + UDP Discovery)
 
 ---

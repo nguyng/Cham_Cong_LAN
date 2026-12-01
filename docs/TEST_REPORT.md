@@ -1,7 +1,7 @@
 # Kết quả kiểm thử — Hệ thống chấm công Hawa's Food Đà Nẵng
 
 > **Dự án**: Xây dựng hệ thống quản lý và chấm công trực tuyến định vị Geofencing thời gian thực cho Quán Hawa's Food Đà Nẵng  
-> **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ — Nhóm: Huan rose và dong bon (Lớp 23CT1)  
+> **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ — Lớp 23CT1 (Khóa 2023)  
 > **Tài liệu tham chiếu**: [BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx](../BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx), [phan_tich_du_an_cham_cong.md](../phan_tich_du_an_cham_cong.md)  
 > **Kế hoạch kiểm thử nghiệp vụ**: 16 ca kiểm thử then chốt (TC-01 đến TC-16 theo Mục 7.4 Báo cáo đồ án)
 

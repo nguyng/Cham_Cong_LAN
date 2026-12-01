@@ -4,7 +4,7 @@
 > **Đơn vị đào tạo**: Khoa Công Nghệ Thông Tin — Trường Đại học Kiến Trúc Đà Nẵng  
 > **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ  
 > **Đề tài**: Xây dựng hệ thống quản lý và chấm công trực tuyến định vị Geofencing thời gian thực cho Quán Hawa's Food Đà Nẵng  
-> **Nhóm thực hiện**: Huan rose và dong bon (Lớp 23CT1)  
+> **Lớp**: 23CT1 — **Khóa**: 2023  
 > **Thành viên**: Ngô Đức An (Trưởng nhóm), Nguyễn Văn Nguyên, Trần Đức Trí, Nguyễn Ngọc Thương, Vũ Huy Hoàng  
 > **Tài liệu phân tích chính thức**: [BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx](BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx), [phan_tich_du_an_cham_cong.md](phan_tich_du_an_cham_cong.md) và [Module_ChamCong_LAN.md](Module_ChamCong_LAN.md)
 
