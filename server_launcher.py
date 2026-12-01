@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -103,15 +104,18 @@ def main():
             raise SystemExit(str(exc)) from exc
         print("Đã tạo Admin an toàn. Không ghi mật khẩu ra tệp hoặc màn hình.")
         return
+    port = int(os.environ.get("PORT") or settings.server_port)
     print("=" * 64)
     print("ATTENDANCE SERVER — CỬA SỔ QUẢN LÝ SERVER")
-    print(f"Địa chỉ: {settings.server_host}:{settings.server_port}")
+    print(f"Địa chỉ: {settings.server_host}:{port}")
     print("Nhấn Ctrl+C hoặc đóng cửa sổ này để dừng Server.")
     print("=" * 64)
     uvicorn.run(
         "app.main:app",
         host=settings.server_host,
-        port=settings.server_port,
+        port=port,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
         ssl_certfile=settings.tls_cert_file,
         ssl_keyfile=settings.tls_key_file,
     )

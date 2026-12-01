@@ -1,20 +1,29 @@
-# Root Dockerfile for zero-config Railway/Render deployment of DemoJava
-FROM maven:3.9.9-eclipse-temurin-21 AS builder
-WORKDIR /app
-COPY DemoJava/pom.xml .
-RUN mvn dependency:go-offline -B
-COPY DemoJava/src ./src
-RUN mvn clean package -DskipTests -B
+# Dockerfile triển khai Backend Python FastAPI + PostgreSQL cho Render / Railway
+FROM python:3.12-slim
 
-FROM eclipse-temurin:21-jre-jammy
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+# Cài đặt font DejaVu Unicode hỗ trợ xuất báo cáo PDF tiếng Việt (ReportLab)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app/target/*.jar app.jar
+# Cài đặt các thư viện Python của Server
+COPY server/requirements.txt /app/server/requirements.txt
+RUN pip install --upgrade pip && pip install -r /app/server/requirements.txt
 
-ENV PORT=8000
+# Chỉ sao chép mã nguồn Server và tệp khởi chạy (không sao chép .env hay dữ liệu cục bộ)
+COPY server/alembic.ini /app/server/alembic.ini
+COPY server/alembic /app/server/alembic
+COPY server/app /app/server/app
+COPY server_launcher.py /app/server_launcher.py
+
+RUN mkdir -p /app/server/data /app/server/backups
+
 EXPOSE 8000
 
-ENTRYPOINT ["sh", "-c", "sleep 3 && exec java -Xmx384m -jar app.jar"]
+CMD ["python", "server_launcher.py"]
