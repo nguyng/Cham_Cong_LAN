@@ -1,22 +1,11 @@
+import logging
 from datetime import date
 from decimal import Decimal
 
-from fastapi import HTTPException, Query, Request
-from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.common import (
-    audit,
-    business_days,
-    enforce_employee_scope,
-    ensure_employee,
-    now_utc,
-    validate_date_range,
-)
-from app.api.deps import CurrentUser, Db, Manager, client_ip
-from app.api.pagination import Page, paginated_rows
-from app.api.routers import admin_router
+from app.commands import CommandError, CommandResponse, Query, RequestContext
 from app.models.entities import (
     AttendanceRecord,
     Employee,
@@ -26,11 +15,24 @@ from app.models.entities import (
     SecurityAlert,
     User,
 )
-from app.schemas.api import PayrollProfileIn
+from app.operations.common import (
+    audit,
+    business_days,
+    enforce_employee_scope,
+    ensure_employee,
+    now_utc,
+    validate_date_range,
+)
+from app.operations.deps import CurrentUser, Db, Manager, client_ip
+from app.operations.pagination import Page, paginated_rows
+from app.operations.registry import admin_router
+from app.schemas.commands import PayrollProfileIn
 from app.services import attendance
+from app.services.connection_manager import manager
 from app.services.payroll import payroll_report
 from app.services.reporting import excel_report, pdf_report
-from app.websocket.manager import manager
+
+logger = logging.getLogger(__name__)
 
 
 def report_rows(
@@ -102,11 +104,11 @@ def scoped_report_filters(
     if employee_id:
         employee = enforce_employee_scope(db, reviewer, employee_id)
         if department_id and employee.department_id != department_id:
-            raise HTTPException(403, "Nhân viên không thuộc phòng ban được chọn")
+            raise CommandError(403, "Nhân viên không thuộc phòng ban được chọn")
     return department_id, employee_id
 
 
-@admin_router.get("/api/v1/payroll")
+@admin_router.command("payroll.list")
 def payroll_summary(
     year: int,
     db: Db,
@@ -128,7 +130,15 @@ def payroll_summary(
             employee_id=employee_id,
         )
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
+        logger.warning("Invalid payroll report parameters: %s", exc)
+        detail = str(exc)
+        if "năm trong tương lai" in detail:
+            message = "Không thể tính lương cho năm trong tương lai."
+        elif "tháng trong tương lai" in detail:
+            message = "Không thể tính lương cho tháng trong tương lai."
+        else:
+            message = "Kỳ báo cáo không hợp lệ."
+        raise CommandError(400, message) from None
     if pagination.page is not None:
         items = report["items"]
         total = len(items)
@@ -145,11 +155,43 @@ def payroll_summary(
     return report
 
 
-@admin_router.put("/api/v1/payroll/profiles/{employee_id}")
+@admin_router.command("me.payroll.get")
+def personal_payroll(
+    year: int,
+    db: Db,
+    user: CurrentUser,
+    month: int | None = Query(default=None, ge=1, le=12),
+):
+    employee = ensure_employee(user)
+    try:
+        report = payroll_report(
+            db,
+            year=year,
+            month=month,
+            employee_id=employee.id,
+        )
+    except ValueError as exc:
+        logger.warning("Invalid personal payroll report parameters: %s", exc)
+        detail = str(exc)
+        if "năm trong tương lai" in detail:
+            message = "Không thể xem lương của năm trong tương lai."
+        elif "tháng trong tương lai" in detail:
+            message = "Không thể xem lương của tháng trong tương lai."
+        else:
+            message = "Kỳ lương không hợp lệ."
+        raise CommandError(400, message) from None
+    return {
+        "year": year,
+        "month": month,
+        "item": report["items"][0] if report["items"] else None,
+    }
+
+
+@admin_router.command("payroll.profiles.update")
 def update_payroll_profile(
     employee_id: int,
     payload: PayrollProfileIn,
-    request: Request,
+    request: RequestContext,
     db: Db,
     reviewer: Manager,
 ):
@@ -180,7 +222,7 @@ def update_payroll_profile(
     return {"employee_id": employee.id, **after}
 
 
-@admin_router.get("/api/v1/reports/attendance")
+@admin_router.command("reports.attendance.list")
 def attendance_report(
     start: date,
     end: date,
@@ -195,7 +237,7 @@ def attendance_report(
     return paginated_rows(report_rows(db, start, end, department_id, employee_id), pagination)
 
 
-@admin_router.get("/api/v1/reports/attendance.xlsx")
+@admin_router.command("reports.attendance_xlsx")
 def export_excel(
     start: date,
     end: date,
@@ -207,14 +249,14 @@ def export_excel(
     validate_date_range(start, end, max_days=3_650)
     department_id, employee_id = scoped_report_filters(db, reviewer, department_id, employee_id)
     content = excel_report(report_rows(db, start, end, department_id, employee_id))
-    return Response(
+    return CommandResponse(
         content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="attendance_{start}_{end}.xlsx"'},
     )
 
 
-@admin_router.get("/api/v1/reports/attendance.pdf")
+@admin_router.command("reports.attendance_pdf")
 def export_pdf(
     start: date,
     end: date,
@@ -226,19 +268,19 @@ def export_pdf(
     validate_date_range(start, end, max_days=3_650)
     department_id, employee_id = scoped_report_filters(db, reviewer, department_id, employee_id)
     content = pdf_report(report_rows(db, start, end, department_id, employee_id))
-    return Response(
+    return CommandResponse(
         content,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="attendance_{start}_{end}.pdf"'},
     )
 
 
-@admin_router.get("/api/v1/dashboard")
+@admin_router.command("dashboard.get")
 def dashboard(db: Db, user: CurrentUser, mine: bool = False):
     today = attendance.local_date(now_utc())
     attendance_scope = select(AttendanceRecord.id).join(Employee)
     leave_scope = select(LeaveRequest.id).join(Employee)
-    alert_scope = select(SecurityAlert.id).join(Employee)
+    alert_scope = select(SecurityAlert.id)
     employee_scope = select(Employee.id).where(Employee.active.is_(True))
     if mine or user.role.name == RoleName.EMPLOYEE:
         employee_id = ensure_employee(user).id
@@ -250,7 +292,7 @@ def dashboard(db: Db, user: CurrentUser, mine: bool = False):
         department_id = ensure_employee(user).department_id
         attendance_scope = attendance_scope.where(Employee.department_id == department_id)
         leave_scope = leave_scope.where(Employee.department_id == department_id)
-        alert_scope = alert_scope.where(Employee.department_id == department_id)
+        alert_scope = alert_scope.join(Employee).where(Employee.department_id == department_id)
         employee_scope = employee_scope.where(Employee.department_id == department_id)
     present = db.scalar(
         select(func.count()).select_from(

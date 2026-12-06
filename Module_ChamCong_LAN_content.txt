@@ -1,0 +1,39 @@
+PHAN MEM CHAM CONG TREN MANG LAN
+MO TA CAC MODULE CHUC NANG
+
+Kien truc: Ung dung Python don khoi, Client/Admin desktop PySide6, SQLite tap trung.
+Giao tiep: TCP socket voi frame rieng; UDP chi de tim Server trong LAN.
+Khong dung HTTP/HTTPS, web framework, WebSocket hay dich vu tach roi.
+
+GIAO THUC TCP
+- Header frame gom do dai 4 byte big-endian va header JSON.
+- Moi lenh dung command ID, vi du system.health, auth.login, attendance.check_in.
+- Payload co the la JSON UTF-8 hoac du lieu nhi phan; file duoc gioi han dung luong,
+  xac thuc phien, kiem tra ten va tra ket qua tren cung ket noi TCP.
+- Realtime dung ket noi TCP dai han co xac thuc.
+- Dashboard Server hien thi IP, socket dang phuc vu, client ket noi, goi nhan va ket qua.
+
+MODULE 1: XAC THUC VA BAO MAT
+- Dang nhap, dang xuat, doi mat khau va quan ly phien bang command TCP.
+- JWT duoc gui trong credentials cua frame; Server kiem tra vai tro va IP LAN.
+- Quan ly tai khoan Admin, Manager va nhan vien theo phan quyen.
+
+MODULE 2: QUAN LY NHAN SU VA CA LAM
+- Quan ly nhan vien, phong ban, chuc vu va tai khoan.
+- Tao ca lam, phan ca theo ngay va kiem tra trung lich.
+- Dang ky, phe duyet va thu hoi thiet bi nhan vien.
+
+MODULE 3: CHAM CONG VA DINH VI
+- Check-in/check-out theo ca, thoi gian Server, thiet bi duoc phe duyet va GPS.
+- Ho tro IP LAN noi bo khi cau hinh cho phep; geofencing duoc tinh tai Server.
+- Bao ve thao tac lap bang idempotency va luu nhat ky.
+
+MODULE 4: NGHI PHEP VA KIEM TRA NGU NGAU NHIEN
+- Tao, duyet, huy don nghi va cap nhat so ngay phep.
+- Random Check tao thong bao va nhan phan hoi tren ket noi TCP realtime.
+- Ghi canh bao khi khong phan hoi dung han.
+
+MODULE 5: BANG LUONG, BAO CAO VA SAO LUU
+- Tong hop bang luong, ngay cong va lam them gio theo quyen.
+- Xuat Excel/PDF va gui noi dung tep qua payload nhi phan TCP.
+- Sao luu, khoi phuc SQLite, phan trang va nhat ky he thong.

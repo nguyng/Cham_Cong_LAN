@@ -107,7 +107,7 @@ def test_manager_can_remove_old_device_in_own_department(
     assert all(item["id"] != device_id for item in pending.json())
 
 
-def test_removed_device_with_attendance_is_archived_and_can_register_again(
+def test_removed_device_with_attendance_is_deleted_and_can_register_again(
     client, employee_headers, manager_headers, approved_employee_device
 ):
     check_in = client.post(
@@ -136,7 +136,10 @@ def test_removed_device_with_attendance_is_archived_and_can_register_again(
 
     removed = client.delete(f"/api/v1/devices/{device_id}", headers=manager_headers)
     assert removed.status_code == 200
-    assert removed.json()["archived"] is True
+    assert removed.json() == {"id": device_id, "deleted": True, "archived": False}
+    with SessionLocal() as db:
+        assert db.get(Device, device_id) is None
+        assert db.query(AttendanceRecord).filter_by(device_id=device_id).count() == 0
 
     registered_again = client.post(
         "/api/v1/devices",
@@ -144,7 +147,7 @@ def test_removed_device_with_attendance_is_archived_and_can_register_again(
         headers=employee_headers,
     )
     assert registered_again.status_code == 201
-    assert registered_again.json() == {"id": device_id, "approved": False}
+    assert registered_again.json()["approved"] is False
 
 
 def test_same_workstation_can_be_registered_for_multiple_accounts(
@@ -200,6 +203,12 @@ def test_adjustment_request_list_and_review(
     )
     assert reviewed.status_code == 200
     assert reviewed.json()["status"] == "APPROVED"
+    duplicate_review = client.post(
+        f"/api/v1/attendance/adjustments/{adjustment_id}/review",
+        json={"approve": False, "note": "Duyệt lần hai không được ghi đè"},
+        headers=manager_headers,
+    )
+    assert duplicate_review.status_code == 409
     with SessionLocal() as db:
         attendance_record = db.get(AttendanceRecord, attendance_id)
         assert attendance_record.late_minutes == 0
@@ -250,28 +259,6 @@ def test_adjustment_rejects_invalid_time_order(
         headers=manager_headers,
     )
     assert reviewed.status_code == 409
-
-
-def test_websocket_receives_attendance_broadcast(client, approved_employee_device):
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"username": "employee", "password": "EmployeePass123!"},
-    ).json()
-    headers = {"Authorization": f"Bearer {login['access_token']}"}
-    with client.websocket_connect("/api/v1/ws", headers=headers) as socket:
-        assert socket.receive_json()["type"] == "connected"
-        response = client.post(
-            "/api/v1/attendance/check-in",
-            json={
-                "device_fingerprint": approved_employee_device,
-                "idempotency_key": "websocket-checkin",
-            },
-            headers=headers,
-        )
-        assert response.status_code == 201
-        message = socket.receive_json()
-        assert message["type"] == "attendance_changed"
-        assert set(message) == {"type"}
 
 
 def test_mark_own_notification_read(client, employee_headers):

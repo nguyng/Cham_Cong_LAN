@@ -2,8 +2,6 @@ from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
-from app.api.routes import attendance as attendance_routes
 from app.database.session import SessionLocal
 from app.models.entities import (
     AttendanceRecord,
@@ -12,7 +10,7 @@ from app.models.entities import (
     Shift,
     ShiftAssignment,
 )
-from starlette.websockets import WebSocketDisconnect
+from app.operations.handlers import attendance as attendance_routes
 
 from client.app import device_identity
 
@@ -151,14 +149,7 @@ def test_device_identity_does_not_depend_on_mac_address(monkeypatch):
     assert len(first) == 64
 
 
-def test_websocket_query_token_is_rejected(client):
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"username": "employee", "password": "EmployeePass123!"},
-    ).json()
-    with pytest.raises(WebSocketDisconnect) as exc:
-        with client.websocket_connect(
-            f"/api/v1/ws?token={login['access_token']}"
-        ) as socket:
-            socket.receive_json()
-    assert exc.value.code == 4401
+def test_tcp_subscription_rejects_invalid_tokens():
+    from app.services.socket_server import _authenticate_subscription
+
+    assert _authenticate_subscription("not-a-valid-token") is None

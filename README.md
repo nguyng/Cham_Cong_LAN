@@ -3,22 +3,25 @@
 > **Học phần**: Mạng máy tính / Lập trình mạng — Khoa Công Nghệ Thông Tin, Trường Đại học Kiến Trúc Đà Nẵng  
 > **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ  
 > **Đơn vị ứng dụng thực tế**: Quán Hawa's Food Đà Nẵng  
-> **Lớp**: 23CT1 — **Khóa**: 2023  
+> **Nhóm thực hiện**: Huan rose và dong bon (Lớp 23CT1 — Khóa 2023)  
 > **Thành viên nhóm**:
 > 1. Ngô Đức An (Trưởng nhóm - MSSV: 114534) - Phân hệ MOD-01 & An ninh mạng
 > 2. Nguyễn Văn Nguyên (Thành viên - MSSV: 115201) - Phân hệ MOD-02 & CSDL ERD
 > 3. Trần Đức Trí (Thành viên - MSSV: 114889) - Phân hệ MOD-03 & Thuật toán xếp ca
 > 4. Nguyễn Ngọc Thương (Thành viên - MSSV: 115042) - Phân hệ MOD-05 & Đối soát Excel
-> 5. Vũ Huy Hoàng (Thành viên - MSSV: 114776) - Phân hệ MOD-04 & Geofencing / WebSocket
+> 5. Vũ Huy Hoàng (Thành viên - MSSV: 114776) - Phân hệ MOD-04 & Geofencing / TCP socket
 >
 > **Tài liệu tham chiếu chính thức**:
 > - Báo cáo phân tích hệ thống chi tiết: `BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx` và [phan_tich_du_an_cham_cong.md](phan_tich_du_an_cham_cong.md)
 > - Đặc tả 5 phân hệ kỹ thuật: [Module_ChamCong_LAN.md](Module_ChamCong_LAN.md)
 > - 13 trang sơ đồ kỹ thuật Draw.io: `HAWAS_FOOD_HOAN_CHINH_13_TRANG.drawio`
 
-Hệ thống chấm công trực tuyến gồm Server FastAPI, ứng dụng nhân viên và
-ứng dụng quản lý PySide6 (kèm giao diện Web Mobile chấm công). Dữ liệu được lưu tập trung bằng SQLite trên máy
-Server; Client không truy cập trực tiếp database. Bán kính Geofencing chuẩn $R = 50\,\text{m}$ (Haversine), phát hiện và thông báo tức thời qua WebSocket (< 100ms).
+Hệ thống chấm công LAN gồm máy chủ TCP socket và hai ứng dụng PySide6 (nhân viên, quản lý).
+Dữ liệu được lưu tập trung bằng SQLite trên máy Server; Client không truy cập trực tiếp database.
+Client gửi lệnh nghiệp vụ theo command ID; mỗi frame TCP có header JSON và payload tùy chọn
+(JSON UTF-8 hoặc dữ liệu tệp nhị phân). Thông báo realtime dùng kết nối TCP dài hạn.
+Không dùng HTTP/HTTPS, REST/web API, WebSocket hay microservice. UDP chỉ được dùng để tìm địa chỉ TCP Server trong LAN.
+Xem [Kiến trúc TCP](docs/TCP_ARCHITECTURE.md) để biết định dạng gói tin và cách dispatch lệnh.
 
 ## Chạy nhanh từ mã nguồn
 
@@ -47,7 +50,9 @@ $ready = $false
 for ($attempt = 1; $attempt -le 30; $attempt++) {
     if ($server.HasExited) { throw 'Server đã dừng trước khi khởi động xong. Hãy xem lỗi trong cửa sổ Server.' }
     try {
-        Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/health' -TimeoutSec 1 | Out-Null
+        $probe = [System.Net.Sockets.TcpClient]::new()
+        $probe.Connect('127.0.0.1', 8000)
+        $probe.Close()
         $ready = $true
         break
     } catch {
@@ -108,7 +113,7 @@ chờ duyệt và chưa thể chấm công.
 - Lịch làm việc, lịch sử chấm công và yêu cầu điều chỉnh.
 - Nghỉ phép, quỹ phép, phân ca và duyệt yêu cầu; nhân viên có nút **Hủy đơn** đối với đơn đang chờ
   hoặc đơn đã duyệt nhưng chưa bắt đầu.
-- Random Check, cảnh báo và thông báo WebSocket.
+- Random Check, cảnh báo và thông báo realtime qua TCP socket.
 - Cảnh báo lỗi rõ ràng cho lỗi nhập liệu, phân quyền, mạng LAN, timeout, cấu hình và lỗi Server.
 - Một nút Làm mới để đặt lại bộ lọc, phân trang và tải lại dữ liệu; hỗ trợ xuất Excel có
   tiêu đề, màu sắc, bộ lọc, dòng xen kẽ và định dạng in đẹp; dòng đang chọn được làm nổi bật.
@@ -187,10 +192,10 @@ Mở giao diện Quản lý / Admin:
 .\.venv\Scripts\python.exe admin_launcher.py
 ```
 
-API mặc định: `http://127.0.0.1:8000`; OpenAPI: `http://127.0.0.1:8000/docs`.
+Socket mặc định: `127.0.0.1:8000` (TCP); discovery trong LAN dùng UDP `37020`.
 
 Khi chạy cả ba luồng trên cùng một máy, Client và Admin sẽ tự thoát sau vài giây nếu cửa sổ
-Server đã đóng. Cơ chế này chỉ áp dụng khi `server_url` trỏ về localhost, tên máy hoặc một IP LAN
+Server đã đóng. Cơ chế này chỉ áp dụng khi `server_host` trỏ về localhost, tên máy hoặc một IP LAN
 của chính máy đang chạy; Client trên máy khác vẫn giữ mở khi kết nối LAN bị gián đoạn.
 
 ## Chạy trong mạng LAN
@@ -201,8 +206,8 @@ của chính máy đang chạy; Client trên máy khác vẫn giữ mở khi k�
 
 ```json
 {
-  "server_url": "http://192.168.1.100:8000",
-  "verify_tls": false,
+  "server_host": "192.168.1.100",
+  "server_port": 8000,
   "allow_lan_ip_location_fallback": true,
   "discovery_port": 37020,
   "request_timeout_seconds": 10
@@ -221,12 +226,14 @@ $env:QT_QPA_PLATFORM = "offscreen"
 .\scripts\build_portable.ps1
 ```
 
-Trạng thái hiện tại: **101 kiểm thử đạt**, Ruff không phát hiện lỗi.
+Kiểm chứng gần nhất: **169 kiểm thử đạt, 1 bỏ qua** (không còn tháng tương lai để chạy
+một trường hợp bảng lương); Ruff và `compileall` đều đạt. Hãy chạy các lệnh trên để xác nhận
+kết quả mới nhất trên môi trường của bạn.
 
 ## Thư mục quan trọng
 
 ```text
-server/          API, model, migration và nghiệp vụ
+server/          TCP command handlers, model, migration và nghiệp vụ
 client/          Giao diện Client/Admin
 scripts/         Cài đặt, chạy, seed và build
 tests/           Kiểm thử tự động
@@ -234,17 +241,17 @@ docs/            Tài liệu chi tiết
 dist_portable/   Ba gói portable, không commit lên Git
 ```
 
-Các tệp lớn đã được tổ chức chuẩn theo mô hình **Client–Server kết hợp MVC (Model – View – Controller)** và tách rõ theo 5 phân hệ để dễ bảo trì và trình bày đồ án:
+Các thư mục và điểm vào chính:
 
-- **Server MVC (`server/app/`)**:
-  - `server/app/models/entities.py` & `server/app/schemas/api.py`: Tầng **Model & Schema** (22 thực thể ORM SQLAlchemy & Pydantic DTO).
-  - `server/app/services/`: Tầng **Model Service (Nghiệp vụ & Truy xuất CSDL)** tách riêng theo domain: `auth_service.py`, `organization_service.py`, `attendance.py`, `geofencing.py`, `payroll.py`, `reporting.py`, `security_service.py`, `system_admin_service.py`, `discovery.py`, `backup.py`.
-  - `server/app/controllers/` & `server/app/api/routes/`: Tầng **Controller (Điều phối HTTP/WebSocket Request)**: `auth_controller.py`, `organization_controller.py`, `attendance_controller.py`, `leave_controller.py`, `security_controller.py`, `admin_reporting_controller.py`.
-  - `server/app/api/application.py`: Khởi tạo FastAPI, lifecycle và ghép router từ các MVC Controller.
-- **Client/Admin MVC (`client/app/`)**:
-  - `client/app/models/client_state.py` & `client/app/ui/catalog.py`: Tầng **Client Model** (cấu trúc trang, ánh xạ endpoint, trạng thái và định dạng dữ liệu).
-  - `client/app/views/` & `client/app/ui/`: Tầng **View (Giao diện PySide6)**: `dashboard_view.py`, `main_window.py`, `login.py`, `dialogs.py`, `payroll_ui.py`, `style.py`.
-  - `client/app/controllers/`: Tầng **Client Controller (Xử lý sự kiện UI & Gọi API/WebSocket)**: `attendance_controller.py`, `organization_controller.py`, `leave_controller.py`, `security_admin_controller.py`, `reporting_payroll_controller.py`.
+- `server/app/commands.py`: kiểu dữ liệu lệnh TCP và bộ đăng ký command ID.
+- `server/app/operations/handlers/`: handler nghiệp vụ theo domain; `operations/registry.py`
+  đăng ký chúng với bộ định tuyến lệnh.
+- `server/app/services/socket_dispatcher.py` và `socket_server.py`: dispatch lệnh và phục vụ
+  kết nối TCP.
+- `server/app/models/`, `database/`, `services/`: dữ liệu, kết nối CSDL và nghiệp vụ dùng chung.
+- `client/app/network/socket_client.py`: đóng gói lệnh/file và trao đổi với Server qua TCP.
+- `client/app/controllers/`, `client/app/ui/`: điều phối ứng dụng và giao diện Client/Admin.
+- `server/app/controllers/`, `server/app/views/`: vòng đời Server và dashboard quản lý Server.
 
 Không commit `server/.env`, `client/config.json`, database SQLite hoặc bản sao
 lưu. Không xóa `dist_portable/AttendanceServer/data` nếu còn dữ liệu cần giữ.

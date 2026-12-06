@@ -95,7 +95,7 @@ heading('Mô Tả Các Module Chức Năng', level=1, center=True)
 separator()
 
 info_line('Môn học: ', 'Lập Trình Mạng')
-info_line('Kiến trúc: ', 'Microservices — Spring Boot (Java) + Python FastAPI + React')
+info_line('Kiến trúc: ', 'Ứng dụng Python đơn khối — TCP socket và giao diện desktop PySide6')
 info_line('Môi trường: ', 'Mạng nội bộ LAN (không cần Internet)')
 separator()
 
@@ -108,9 +108,9 @@ r_ky.font.name = 'Times New Roman'
 tbl_ky = doc.add_table(rows=4, cols=2)
 tbl_ky.style = 'Table Grid'
 headers_ky = [['Ký hiệu', 'Ý nghĩa'],
-              ['☕ [Java]',   'Tính năng do Spring Boot thực thi — Member 1 hoặc 3 phụ trách'],
-              ['🐍 [Python]', 'Tính năng do Python FastAPI thực thi — Member 2 phụ trách'],
-              ['⚛️ [React]',  'Tính năng do React thực thi — Member 4 hoặc 5 phụ trách']]
+              ['☕ [Python]',   'Tính năng do Server TCP thực thi — Member 1 hoặc 3 phụ trách'],
+              ['🐍 [Python]', 'Tính năng do Python TCP socket Server thực thi — Member 2 phụ trách'],
+              ['⚛️ [Client desktop PySide6]',  'Tính năng do Client desktop PySide6 thực thi — Member 4 hoặc 5 phụ trách']]
 for i, row_data in enumerate(headers_ky):
     row = tbl_ky.rows[i].cells
     for j, val in enumerate(row_data):
@@ -127,24 +127,24 @@ separator()
 # MODULE 1
 # ══════════════════════════════════════════════════════════════════════════════
 heading('Module 1: Chấm Công (Attendance)', level=1)
-section_note('🐍 Thực thi bởi: Python FastAPI (Member 2)')
+section_note('🐍 Thực thi bởi: Server TCP Python (Member 2)')
 para('Trung tâm của hệ thống — ghi nhận toàn bộ hoạt động vào/ra của nhân viên theo thời gian thực.')
 separator()
 
 heading('1.1. Chấm Công Vào / Ra 🐍', level=2)
-para('1.1.1. Nhân viên đăng nhập và bấm nút "Chấm Công Vào" — Python API ghi nhận giờ vào, địa chỉ IP máy tính, lưu vào bảng attendance_logs.')
-para('1.1.2. Cuối ca, nhân viên bấm "Chấm Công Ra" — Python API tính tổng số giờ làm trong ngày và cập nhật bản ghi.')
-para('1.1.3. Tự động ghi nhận trạng thái: Đúng giờ / Đi muộn / Về sớm bằng cách so sánh giờ chấm công với ca làm việc lấy từ MySQL.')
+para('1.1.1. Nhân viên đăng nhập và bấm nút "Chấm Công Vào" — Server TCP ghi nhận giờ vào, địa chỉ IP máy tính, lưu vào bảng attendance_logs.')
+para('1.1.2. Cuối ca, nhân viên bấm "Chấm Công Ra" — Server TCP tính tổng số giờ làm trong ngày và cập nhật bản ghi.')
+para('1.1.3. Tự động ghi nhận trạng thái: Đúng giờ / Đi muộn / Về sớm bằng cách so sánh giờ chấm công với ca làm việc lấy từ SQLite.')
 
 heading('1.2. Giới Hạn IP Chấm Công 🐍 (Điểm khác biệt)', level=2)
-para('1.2.1. Python kiểm tra IP của request: chỉ chấp nhận IP nằm trong dải 192.168.x.x (nội bộ công ty).')
-para('1.2.2. Nếu IP bên ngoài → API trả về lỗi 403, ghi log cảnh báo vào hệ thống.')
-para('1.2.3. Admin có thể cấu hình whitelist IP qua trang Admin (gọi API Spring Boot để lưu cấu hình).')
+para('1.2.1. Server kiểm tra IP của Client theo chính sách vị trí chấm công của hệ thống.')
+para('1.2.2. Nếu vị trí không hợp lệ → Server từ chối lệnh chấm công và ghi log cảnh báo vào hệ thống.')
+para('1.2.3. Admin có thể cấu hình whitelist IP qua trang Admin; cấu hình được gửi đến Server bằng lệnh TCP.')
 
 heading('1.3. Random Check — Xác Nhận Hiện Diện Ngẫu Nhiên 🐍 (Điểm khác biệt)', level=2)
-para('1.3.1. Python dùng APScheduler lập lịch gửi thông báo bất ngờ đến màn hình nhân viên trong khung giờ làm việc (qua WebSocket).')
-para('1.3.2. React hiển thị popup đếm ngược — nhân viên phải bấm "Xác nhận tôi đang làm việc" trong vòng X phút.')
-para('1.3.3. Nếu không phản hồi → Python tự động cảnh báo Manager qua WebSocket, ghi nhận vào lịch sử.')
+para('1.3.1. Python dùng APScheduler lập lịch gửi thông báo bất ngờ đến màn hình nhân viên trong khung giờ làm việc qua kết nối TCP dài hạn.')
+para('1.3.2. Client desktop PySide6 hiển thị popup đếm ngược — nhân viên phải bấm "Xác nhận tôi đang làm việc" trong vòng X phút.')
+para('1.3.3. Nếu không phản hồi → Python tự động cảnh báo Manager qua kết nối TCP dài hạn và ghi nhận vào lịch sử.')
 para('1.3.4. Lịch sử các lần Random Check (thời gian, có phản hồi hay không) được lưu lại để Manager xem xét.')
 
 heading('1.4. Phát Hiện & Gắn Cờ Bất Thường 🐍 (Điểm khác biệt)', level=2)
@@ -156,14 +156,14 @@ separator()
 # MODULE 2
 # ══════════════════════════════════════════════════════════════════════════════
 heading('Module 2: Quản Lý Nhân Sự (Human Resource Management)', level=1)
-section_note('☕ Thực thi bởi: Spring Boot (Member 1)')
+section_note('☕ Thực thi bởi: Server TCP (Member 1)')
 para('Tổ chức cơ cấu nhân sự, phân công công việc và quản lý thông tin nhân viên.')
 separator()
 
 heading('2.1. Đăng Nhập & Phân Quyền ☕', level=2)
-para('2.1.1. Spring Boot xử lý đăng nhập, tạo JWT Token có chứa thông tin vai trò (role).')
+para('2.1.1. Server TCP xử lý đăng nhập, tạo JWT Token có chứa thông tin vai trò (role).')
 para('2.1.2. 3 cấp quyền: Employee → Manager → Admin. Mỗi cấp chỉ thấy và dùng được chức năng của mình.')
-para('2.1.3. JWT Token được React lưu vào localStorage và gửi kèm trong mọi request đến cả Spring Boot lẫn Python FastAPI.')
+para('2.1.3. Client desktop gửi token phiên trong mỗi frame lệnh TCP đến Server để xác thực thao tác.')
 
 heading('2.2. Quản Lý Nhân Viên ☕', level=2)
 para('2.2.1. Thêm / Sửa / Xóa thông tin nhân viên (Họ tên, Mã NV, Email, Số điện thoại, Phòng ban, Vai trò).')
@@ -185,21 +185,21 @@ separator()
 # MODULE 3
 # ══════════════════════════════════════════════════════════════════════════════
 heading('Module 3: Quản Lý Nghỉ Phép (Leave Management)', level=1)
-section_note('☕ Thực thi bởi: Spring Boot (Member 3) — Tự động hóa luồng: Xin phép → Duyệt → Cập nhật chuyên cần.')
+section_note('☕ Thực thi bởi: Server TCP (Member 3) — Tự động hóa luồng: Xin phép → Duyệt → Cập nhật chuyên cần.')
 separator()
 
 heading('3.1. Xin Nghỉ Phép ☕ + ⚛️', level=2)
 para('3.1.1. Nhân viên tạo đơn xin nghỉ: chọn loại nghỉ (Nghỉ phép, Nghỉ ốm, Nghỉ không lương...), ngày bắt đầu, ngày kết thúc, lý do.')
-para('3.1.2. Spring Boot lưu đơn, gửi thông báo đến Manager phụ trách qua WebSocket của Python (real-time).')
-para('3.1.3. React hiển thị trạng thái đơn: Chờ duyệt / Đã duyệt / Bị từ chối.')
+para('3.1.2. Server TCP lưu đơn và gửi thông báo đến Manager phụ trách qua kết nối TCP dài hạn.')
+para('3.1.3. Client desktop PySide6 hiển thị trạng thái đơn: Chờ duyệt / Đã duyệt / Bị từ chối.')
 
 heading('3.2. Duyệt Nghỉ Phép ☕ + ⚛️', level=2)
-para('3.2.1. Manager xem danh sách đơn nghỉ phép của phòng đang chờ duyệt trên React.')
-para('3.2.2. Chấp thuận hoặc từ chối kèm lý do — Spring Boot xử lý, nhân viên nhận thông báo ngay lập tức qua WebSocket.')
-para('3.2.3. Khi duyệt, Spring Boot tự động trừ số ngày phép còn lại của nhân viên đó.')
+para('3.2.1. Manager xem danh sách đơn nghỉ phép của phòng đang chờ duyệt trên Client desktop PySide6.')
+para('3.2.2. Chấp thuận hoặc từ chối kèm lý do — Server TCP xử lý, nhân viên nhận thông báo ngay lập tức qua kết nối TCP dài hạn.')
+para('3.2.3. Khi duyệt, Server TCP tự động trừ số ngày phép còn lại của nhân viên đó.')
 
 heading('3.3. Theo Dõi Ngày Phép ☕', level=2)
-para('3.3.1. Mỗi nhân viên xem số ngày phép còn lại trong năm qua giao diện React.')
+para('3.3.1. Mỗi nhân viên xem số ngày phép còn lại trong năm qua giao diện Client desktop PySide6.')
 para('3.3.2. Admin cấu hình số ngày phép tối đa theo chính sách công ty.')
 para('3.3.3. Cảnh báo khi nhân viên đã dùng hết hoặc gần hết ngày phép.')
 separator()
@@ -208,17 +208,17 @@ separator()
 # MODULE 4
 # ══════════════════════════════════════════════════════════════════════════════
 heading('Module 4: Báo Cáo & Thống Kê (Reports & Analytics)', level=1)
-section_note('🐍 + ☕ Thực thi bởi: Python (xuất file) + Spring Boot (API tổng hợp) — Member 2 & 3 phụ trách.')
+section_note('🐍 + ☕ Thực thi bởi: Server Python (nghiệp vụ và xuất file) — Member 2 & 3 phụ trách.')
 para('Tổng hợp dữ liệu chuyên cần — đầu vào để tính lương và đánh giá hiệu suất.')
 separator()
 
 heading('4.1. Dashboard Real-time ⚛️ + 🐍', level=2)
-para('4.1.1. React kết nối WebSocket của Python — hiển thị ai đang có mặt tại thời điểm hiện tại, cập nhật ngay khi có người chấm công.')
+para('4.1.1. Client desktop PySide6 nhận sự kiện qua kết nối TCP dài hạn — hiển thị ai đang có mặt và cập nhật khi có người chấm công.')
 para('4.1.2. Dashboard cảnh báo: danh sách nhân viên không phản hồi Random Check trong ngày.')
 para('4.1.3. Bộ lọc nhanh: xem theo phòng ban, theo ca làm việc.')
 
 heading('4.2. Báo Cáo Theo Ngày ☕', level=2)
-para('4.2.1. Spring Boot tổng hợp: danh sách có mặt / vắng mặt / đi muộn trong ngày từ bảng attendance_logs.')
+para('4.2.1. Server TCP tổng hợp: danh sách có mặt / vắng mặt / đi muộn trong ngày từ bảng attendance_logs.')
 para('4.2.2. Xem chi tiết giờ vào/ra của từng người, trạng thái Random Check.')
 para('4.2.3. Lọc theo phòng ban hoặc cá nhân.')
 
@@ -236,23 +236,23 @@ section_note('☕ + 🐍 Thực thi bởi: Cả hai backend — Nền tảng v�
 separator()
 
 heading('5.1. Bảo Mật JWT Dùng Chung ☕ + 🐍 (Quan trọng)', level=2)
-para('5.1.1. Spring Boot tạo JWT Token khi đăng nhập, ký bằng secret key chung.')
-para('5.1.2. Python FastAPI xác minh JWT Token từ React bằng cùng secret key đó trước khi xử lý mọi request.')
-para('5.1.3. Token hết hạn sau thời gian quy định, React tự động redirect về trang đăng nhập.')
+para('5.1.1. Server TCP tạo JWT Token khi đăng nhập, ký bằng secret key chung.')
+para('5.1.2. Server xác minh JWT Token từ Client desktop PySide6 trước khi xử lý từng lệnh TCP.')
+para('5.1.3. Token hết hạn sau thời gian quy định, Client desktop PySide6 trở về màn hình đăng nhập.')
 
-heading('5.2. Triển Khai Microservices Trên Mạng LAN 🐍 + ☕ (Điểm khác biệt)', level=2)
-para('5.2.1. 1 máy chủ duy nhất chạy đồng thời: Spring Boot (cổng 8080) + Python FastAPI (cổng 8000) + MySQL.')
-para('5.2.2. Toàn bộ nhân viên truy cập React qua IP nội bộ — không cần cài đặt gì trên máy client.')
+heading('5.2. Server TCP đơn khối trên mạng LAN', level=2)
+para('5.2.1. AttendanceServer chạy trong một tiến trình Python, mở TCP socket theo cấu hình và dùng SQLite tập trung.')
+para('5.2.2. Client/Admin là ứng dụng desktop PySide6, kết nối trực tiếp tới Server qua TCP trong mạng nội bộ.')
 para('5.2.3. Không cần Internet, không phụ thuộc dịch vụ bên ngoài — dữ liệu hoàn toàn nội bộ.')
 para('5.2.4. File start_server.bat tự động khởi động toàn bộ hệ thống chỉ bằng 1 cú double-click.')
 
-heading('5.3. WebSocket Real-time 🐍', level=2)
-para('5.3.1. Python FastAPI quản lý toàn bộ kênh WebSocket — broadcast khi có chấm công mới, khi Random Check kích hoạt, khi có đơn nghỉ phép.')
-para('5.3.2. Dashboard Manager cập nhật tức thì, không cần F5 trang.')
+heading('5.3. Realtime qua TCP 🐍', level=2)
+para('5.3.1. Server gửi sự kiện realtime qua kết nối TCP dài hạn đã xác thực khi có chấm công mới, Random Check hoặc thay đổi đơn nghỉ phép.')
+para('5.3.2. Dashboard Manager cập nhật tức thì qua sự kiện TCP, không cần tải lại giao diện.')
 para('5.3.3. Popup Random Check hiện trên màn hình nhân viên ngay lập tức khi Python gửi lệnh.')
 
 heading('5.4. Nhật Ký Hệ Thống (Audit Log) ☕', level=2)
-para('5.4.1. Spring Boot ghi lại toàn bộ hoạt động quan trọng: đăng nhập, thay đổi nhân sự, duyệt đơn.')
+para('5.4.1. Server TCP ghi lại toàn bộ hoạt động quan trọng: đăng nhập, thay đổi nhân sự, duyệt đơn.')
 para('5.4.2. Python ghi riêng log chấm công và Random Check.')
 para('5.4.3. Admin xem nhật ký hợp nhất để kiểm tra bảo mật và truy vết sự cố.')
 separator()
@@ -273,11 +273,11 @@ for i, h_text in enumerate(headers):
             rr.font.name = 'Times New Roman'
 
 rows_data = [
-    ('Module 1 — Chấm Công',   '🐍 Python FastAPI',       'Member 2',     '🌟 Giới hạn IP, Random Check, Gắn cờ bất thường'),
-    ('Module 2 — Nhân Sự',     '☕ Spring Boot (Java)',    'Member 1',     '➖ Học từ HRM thương mại, nền tảng bảo mật tốt'),
-    ('Module 3 — Nghỉ Phép',   '☕ Spring Boot (Java)',    'Member 3',     '🌟 Thông báo real-time qua WebSocket Python'),
-    ('Module 4 — Báo Cáo',     '🐍 Python + ☕ Java',      'Member 2 & 3', '🌟 Báo cáo Random Check, xuất Excel/PDF bằng Python'),
-    ('Module 5 — Hệ Thống',    '🐍 + ☕ Cả hai',           'Member 1,2,3', '🌟 Microservices LAN, JWT chung, start_server.bat'),
+    ('Module 1 — Chấm Công',   '🐍 Python TCP socket Server',       'Member 2',     '🌟 Giới hạn IP, Random Check, Gắn cờ bất thường'),
+    ('Module 2 — Nhân Sự',     '☕ Server TCP Python',    'Member 1',     '➖ Học từ HRM thương mại, nền tảng bảo mật tốt'),
+    ('Module 3 — Nghỉ Phép',   '☕ Server TCP Python',    'Member 3',     '🌟 Thông báo real-time qua kết nối TCP dài hạn'),
+    ('Module 4 — Báo Cáo',     '🐍 Python + ☕ Python',      'Member 2 & 3', '🌟 Báo cáo Random Check, xuất Excel/PDF bằng Python'),
+    ('Module 5 — Hệ Thống',    '🐍 + ☕ Cả hai',           'Member 1,2,3', '🌟 TCP LAN, JWT và SQLite tập trung'),
 ]
 for i, (m, tech, member, note) in enumerate(rows_data):
     row = tbl.rows[i+1].cells
@@ -301,8 +301,8 @@ heading('9.1. Quản lý Hồ sơ & Phân ca làm việc', level=2)
 add_old_new(
     'Bộ phận HR dùng sổ sách hoặc file Excel rời rạc để lưu thông tin nhân viên. Trưởng phòng phải xếp lịch ca làm thủ công trên bảng trắng hoặc gửi qua Zalo/Email, dễ xảy ra nhầm lẫn, trùng ca.',
     [
-        'Admin khai báo toàn bộ nhân viên và cơ cấu phòng ban trên Hệ thống (Spring Boot).',
-        'Manager thiết lập ca làm việc và gán ca cho nhân viên bằng vài click chuột trên giao diện Web.',
+        'Admin khai báo toàn bộ nhân viên và cơ cấu phòng ban trên Hệ thống (Server TCP).',
+        'Manager thiết lập ca làm việc và gán ca cho nhân viên bằng vài thao tác trên giao diện Client desktop.',
         'Dữ liệu đồng bộ tức thời đến mọi nhân viên.',
     ]
 )
@@ -313,8 +313,8 @@ heading('9.2. Hoạt động Chấm Công Hàng Ngày', level=2)
 add_old_new(
     'Nhân viên phải xếp hàng quét vân tay tại máy gắn ở cửa ra vào. Thường xuyên gặp lỗi (máy không nhận vân tay, tay ướt, quên quét) và phải nhờ HR xử lý ngoại lệ.',
     [
-        'Nhân viên ngồi ngay tại bàn làm việc, mở trình duyệt và click "Chấm Công Vào/Ra".',
-        'Trạm Python FastAPI tự động đánh mốc thời gian thực, đối chiếu IP mạng LAN (không cho phép dùng 4G/Wifi ngoài) để xác thực vị trí.',
+        'Nhân viên mở ứng dụng Client desktop và chọn "Chấm Công Vào/Ra".',
+        'Trạm Python TCP socket Server tự động đánh mốc thời gian thực, đối chiếu IP mạng LAN (không cho phép dùng 4G/Wifi ngoài) để xác thực vị trí.',
         'Tự động phân loại: Đúng giờ / Đi muộn / Về sớm.',
     ]
 )
@@ -327,7 +327,7 @@ add_old_new(
     [
         'Hệ thống áp dụng AI/Engine Random Check (Python APScheduler), thỉnh thoảng sẽ tự động bật Popup trên màn hình máy tính của nhân viên.',
         'Nhân viên phải click xác nhận trong vòng X phút.',
-        'Nếu bỏ lỡ → hệ thống tự động ghi nhận vắng mặt và bắn thông báo Real-time qua WebSocket về Dashboard của Manager.',
+        'Nếu bỏ lỡ → hệ thống tự động ghi nhận vắng mặt và gửi thông báo realtime qua kết nối TCP dài hạn đến Dashboard của Manager.',
     ]
 )
 separator()
@@ -337,9 +337,9 @@ heading('9.4. Xử lý Đơn xin nghỉ phép', level=2)
 add_old_new(
     'Nhân viên viết đơn giấy hoặc gửi email. Đơn phải qua nhiều tay (Trưởng nhóm → Trưởng phòng → HR), mất thời gian chờ đợi, dễ thất lạc đơn và khó theo dõi quỹ ngày phép còn lại.',
     [
-        'Nhân viên điền Form xin nghỉ ngay trên Web (React).',
+        'Nhân viên tạo đơn xin nghỉ trong ứng dụng Client desktop PySide6.',
         'Manager nhận được thông báo, duyệt/từ chối chỉ bằng 1 click.',
-        'Hệ thống (Java) tự động cập nhật trạng thái và trừ dần vào quỹ ngày phép của nhân viên đó.',
+        'Hệ thống (Python) tự động cập nhật trạng thái và trừ dần vào quỹ ngày phép của nhân viên đó.',
     ]
 )
 separator()
@@ -349,7 +349,7 @@ heading('9.5. Tổng hợp Báo Cáo & Tính Lương Cuối Tháng', level=2)
 add_old_new(
     'Kế toán/HR mất từ 2–3 ngày cuối tháng để trút dữ liệu từ máy vân tay ra USB, ngồi mò mẫm đối chiếu file Excel vân tay với đống giấy tờ xin nghỉ phép để chốt công. Cực kỳ dễ sai sót.',
     [
-        'Hệ thống tự động tích hợp dữ liệu chấm công (Python) và dữ liệu nghỉ phép hợp lệ (Java).',
+        'Hệ thống tự động tích hợp dữ liệu chấm công (Python) và dữ liệu nghỉ phép hợp lệ (Python).',
         'HR chỉ việc ấn nút "Xuất báo cáo tháng", hệ thống sẽ xuất ra file Excel/PDF (bằng thư viện openpyxl / reportlab) hoàn chỉnh chỉ trong 3–5 giây.',
         'Dữ liệu chính xác tuyệt đối.',
     ]

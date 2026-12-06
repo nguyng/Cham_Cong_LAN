@@ -1,23 +1,11 @@
 from datetime import date
 
-from fastapi import HTTPException, Request
-from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select
+from pydantic_core import to_jsonable_python
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.common import (
-    attendance_dict,
-    attendance_identity,
-    audit,
-    enforce_employee_scope,
-    ensure_employee,
-    now_utc,
-    validate_date_range,
-)
-from app.api.deps import CurrentUser, Db, Manager, client_ip, require_lan
-from app.api.pagination import Page, paginated
-from app.api.routers import attendance_router
+from app.commands import CommandError, RequestContext
 from app.core.config import get_settings
 from app.core.security import hash_token
 from app.models.entities import (
@@ -30,10 +18,22 @@ from app.models.entities import (
     RoleName,
     User,
 )
-from app.schemas.api import AdjustmentIn, AttendanceAction, ReviewIn
+from app.operations.common import (
+    attendance_dict,
+    attendance_identity,
+    audit,
+    enforce_employee_scope,
+    ensure_employee,
+    now_utc,
+    validate_date_range,
+)
+from app.operations.deps import CurrentUser, Db, Manager, client_ip, require_lan
+from app.operations.pagination import Page, paginated
+from app.operations.registry import attendance_router
+from app.schemas.commands import AdjustmentIn, AttendanceAction, ReviewIn
 from app.services import attendance
+from app.services.connection_manager import manager
 from app.services.geofencing import validate_attendance_location
-from app.websocket.manager import manager
 
 settings = get_settings()
 
@@ -48,20 +48,20 @@ def approved_device(db: Session, employee_id: int, fingerprint: str, ip: str) ->
         )
     )
     if not device or not device.approved:
-        raise HTTPException(403, "Thiết bị chưa được quản trị viên phê duyệt")
+        raise CommandError(403, "Thiết bị chưa được quản trị viên phê duyệt")
     device.last_ip = ip
     device.last_seen_at = now_utc()
     return device
 
 
 def attendance_action(
-    operation: str, payload: AttendanceAction, request: Request, db: Session, user: User
+    operation: str, payload: AttendanceAction, request: RequestContext, db: Session, user: User
 ):
     ip = client_ip(request)
     require_lan(ip)
     has_gps = payload.latitude is not None and payload.longitude is not None
     if not has_gps and not settings.allow_lan_ip_location_fallback:
-        raise HTTPException(
+        raise CommandError(
             422,
             "Server yêu cầu tọa độ GPS; chức năng dự phòng bằng IP nội bộ đang bị tắt",
         )
@@ -104,7 +104,7 @@ def attendance_action(
             geofence_distance_meters=geofence_distance,
         )
     )
-    result = jsonable_encoder(attendance_dict(record))
+    result = to_jsonable_python(attendance_dict(record))
     result["location_source"] = "GPS" if has_gps else "LAN_IP_FALLBACK"
     result["geofence_enabled"] = settings.geofencing_enabled
     result["geofence_distance_meters"] = geofence_distance
@@ -132,25 +132,25 @@ def attendance_action(
         )
         if replay:
             return replay.response_data
-        raise HTTPException(409, "Yêu cầu chấm công bị trùng; vui lòng tải lại dữ liệu") from None
+        raise CommandError(409, "Yêu cầu chấm công bị trùng; vui lòng tải lại dữ liệu") from None
     return result
 
 
-@attendance_router.post("/api/v1/attendance/check-in", status_code=201)
-async def check_in(payload: AttendanceAction, request: Request, db: Db, user: CurrentUser):
+@attendance_router.command("attendance.check_in", status_code=201)
+async def check_in(payload: AttendanceAction, request: RequestContext, db: Db, user: CurrentUser):
     result = attendance_action("CHECK_IN", payload, request, db, user)
     await manager.broadcast({"type": "attendance_changed"})
     return result
 
 
-@attendance_router.post("/api/v1/attendance/check-out")
-async def check_out(payload: AttendanceAction, request: Request, db: Db, user: CurrentUser):
+@attendance_router.command("attendance.check_out")
+async def check_out(payload: AttendanceAction, request: RequestContext, db: Db, user: CurrentUser):
     result = attendance_action("CHECK_OUT", payload, request, db, user)
     await manager.broadcast({"type": "attendance_changed"})
     return result
 
 
-@attendance_router.get("/api/v1/attendance")
+@attendance_router.command("attendance.list")
 def list_attendance(
     db: Db,
     user: CurrentUser,
@@ -186,14 +186,14 @@ def list_attendance(
     if overtime_status:
         normalized_status = overtime_status.strip().upper()
         if normalized_status not in {"NONE", "PENDING", "APPROVED", "REJECTED"}:
-            raise HTTPException(422, "Trạng thái làm thêm giờ không hợp lệ")
+            raise CommandError(422, "Trạng thái làm thêm giờ không hợp lệ")
         query = query.where(AttendanceRecord.overtime_status == normalized_status)
     return paginated(
         db, query.order_by(AttendanceRecord.work_date.desc()), pagination, attendance_dict
     )
 
 
-@attendance_router.get("/api/v1/attendance/adjustments")
+@attendance_router.command("attendance.adjustments.list")
 def list_adjustments(
     db: Db, user: CurrentUser, pagination: Page, status: RequestStatus | None = None
 ):
@@ -228,11 +228,11 @@ def list_adjustments(
     )
 
 
-@attendance_router.post("/api/v1/attendance/adjustments", status_code=201)
+@attendance_router.command("attendance.adjustments.create", status_code=201)
 def request_adjustment(payload: AdjustmentIn, db: Db, user: CurrentUser):
     record = db.get(AttendanceRecord, payload.attendance_id)
     if not record:
-        raise HTTPException(404, "Không tìm thấy bản ghi chấm công")
+        raise CommandError(404, "Không tìm thấy bản ghi chấm công")
     enforce_employee_scope(db, user, record.employee_id)
     pending = db.scalar(
         select(AttendanceAdjustment.id).where(
@@ -241,24 +241,43 @@ def request_adjustment(payload: AdjustmentIn, db: Db, user: CurrentUser):
         )
     )
     if pending:
-        raise HTTPException(409, "Bản chấm công này đã có yêu cầu điều chỉnh đang chờ duyệt")
+        raise CommandError(409, "Bản chấm công này đã có yêu cầu điều chỉnh đang chờ duyệt")
     item = AttendanceAdjustment(**payload.model_dump(), requested_by=user.id)
     db.add(item)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise CommandError(
+            409,
+            "Bản chấm công này đã có yêu cầu điều chỉnh đang chờ duyệt",
+        ) from None
     db.refresh(item)
     return {"id": item.id, "status": item.status.value}
 
 
-@attendance_router.post("/api/v1/attendance/adjustments/{adjustment_id}/review")
+@attendance_router.command("attendance.adjustments.review")
 def review_adjustment(adjustment_id: int, payload: ReviewIn, db: Db, reviewer: Manager):
     item = db.get(AttendanceAdjustment, adjustment_id)
     if not item or item.status != RequestStatus.PENDING:
-        raise HTTPException(409, "Yêu cầu không tồn tại hoặc đã xử lý")
+        raise CommandError(409, "Yêu cầu không tồn tại hoặc đã xử lý")
     record = db.get(AttendanceRecord, item.attendance_id)
     if not record:
-        raise HTTPException(409, "Bản ghi chấm công của yêu cầu không còn tồn tại")
+        raise CommandError(409, "Bản ghi chấm công của yêu cầu không còn tồn tại")
     enforce_employee_scope(db, reviewer, record.employee_id)
-    item.status = RequestStatus.APPROVED if payload.approve else RequestStatus.REJECTED
+    next_status = RequestStatus.APPROVED if payload.approve else RequestStatus.REJECTED
+    claimed = db.execute(
+        update(AttendanceAdjustment)
+        .where(
+            AttendanceAdjustment.id == item.id,
+            AttendanceAdjustment.status == RequestStatus.PENDING,
+        )
+        .values(status=next_status)
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise CommandError(409, "Yêu cầu không tồn tại hoặc đã xử lý")
+    item.status = next_status
     item.reviewed_by = reviewer.id
     item.review_note = payload.note
     item.reviewed_at = now_utc()
@@ -268,7 +287,7 @@ def review_adjustment(adjustment_id: int, payload: ReviewIn, db: Db, reviewer: M
         if effective_check_out and attendance.as_utc(effective_check_out) <= attendance.as_utc(
             effective_check_in
         ):
-            raise HTTPException(409, "Giờ check-out phải sau giờ check-in")
+            raise CommandError(409, "Giờ check-out phải sau giờ check-in")
         if item.proposed_check_in:
             record.check_in_at = item.proposed_check_in
         if item.proposed_check_out:
@@ -278,25 +297,37 @@ def review_adjustment(adjustment_id: int, payload: ReviewIn, db: Db, reviewer: M
     return {"id": item.id, "status": item.status.value}
 
 
-@attendance_router.post("/api/v1/attendance/{attendance_id}/overtime/review")
+@attendance_router.command("attendance.overtime.review")
 async def review_overtime(
     attendance_id: int,
     payload: ReviewIn,
-    request: Request,
+    request: RequestContext,
     db: Db,
     reviewer: Manager,
 ):
     record = db.get(AttendanceRecord, attendance_id)
     if not record:
-        raise HTTPException(404, "Không tìm thấy bản ghi chấm công")
+        raise CommandError(404, "Không tìm thấy bản ghi chấm công")
     enforce_employee_scope(db, reviewer, record.employee_id)
     if record.overtime_status != "PENDING" or record.overtime_minutes <= 0:
-        raise HTTPException(409, "Bản ghi không có làm thêm giờ đang chờ duyệt")
+        raise CommandError(409, "Bản ghi không có làm thêm giờ đang chờ duyệt")
+    next_status = "APPROVED" if payload.approve else "REJECTED"
+    claimed = db.execute(
+        update(AttendanceRecord)
+        .where(
+            AttendanceRecord.id == record.id,
+            AttendanceRecord.overtime_status == "PENDING",
+        )
+        .values(overtime_status=next_status)
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise CommandError(409, "Yêu cầu làm thêm giờ không tồn tại hoặc đã xử lý")
     before = {
         "overtime_status": record.overtime_status,
         "approved_overtime_minutes": record.approved_overtime_minutes,
     }
-    record.overtime_status = "APPROVED" if payload.approve else "REJECTED"
+    record.overtime_status = next_status
     record.approved_overtime_minutes = record.overtime_minutes if payload.approve else 0
     record.overtime_reviewed_by = reviewer.id
     record.overtime_review_note = payload.note

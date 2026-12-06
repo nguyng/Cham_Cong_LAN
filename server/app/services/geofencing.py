@@ -1,7 +1,6 @@
 import math
 
-from fastapi import HTTPException
-
+from app.commands import CommandError
 from app.core.config import Settings
 
 EARTH_RADIUS_METERS = 6_371_008.8
@@ -38,7 +37,7 @@ def validate_attendance_location(
     if latitude is None or longitude is None or not settings.geofencing_enabled:
         return None
     if accuracy_meters is not None and accuracy_meters > settings.geofence_max_accuracy_meters:
-        raise HTTPException(
+        raise CommandError(
             422,
             "Tín hiệu GPS chưa đủ chính xác để chấm công "
             f"(sai số {accuracy_meters:.0f} m, tối đa {settings.geofence_max_accuracy_meters:.0f} m)",
@@ -50,7 +49,7 @@ def validate_attendance_location(
         settings.company_longitude,
     )
     if distance > settings.geofence_radius_meters:
-        raise HTTPException(
+        raise CommandError(
             403,
             "Bạn đang ở ngoài khu vực chấm công "
             f"({distance:.0f} m từ công ty, bán kính cho phép {settings.geofence_radius_meters:.0f} m)",

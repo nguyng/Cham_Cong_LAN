@@ -6,7 +6,7 @@ project_root = Path(SPECPATH).parent
 
 analysis = Analysis(
     [str(project_root / "admin_launcher.py")],
-    pathex=[str(project_root / "client")],
+    pathex=[str(project_root), str(project_root / "client")],
     binaries=[],
     datas=[],
     hiddenimports=[],

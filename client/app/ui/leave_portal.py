@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QMessageBox
 
-from app.network.api import ApiError
+from app.network.socket_client import SocketError
 from app.ui.dialogs import Field
 
 
@@ -11,7 +11,7 @@ class LeavePortalMixin:
         try:
             response = self.api.request("GET", "/api/v1/leave-types")
             leave_types = response.get("items", []) if isinstance(response, dict) else response
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.warning(self, "Không tải được loại nghỉ", str(exc))
             return
         if not leave_types:
@@ -61,5 +61,5 @@ class LeavePortalMixin:
             self.api.request("POST", f"/api/v1/leaves/{row['id']}/cancel")
             self.show_toast("Đã hủy đơn nghỉ phép.")
             self.load_table(table, "/api/v1/leaves")
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.warning(self, "Không hủy được đơn", str(exc))

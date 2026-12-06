@@ -20,7 +20,7 @@ hiddenimports += reportlab[2]
 
 analysis = Analysis(
     [str(project_root / "server_launcher.py")],
-    pathex=[str(project_root / "server")],
+    pathex=[str(project_root), str(project_root / "server")],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

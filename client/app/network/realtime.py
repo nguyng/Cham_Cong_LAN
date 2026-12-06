@@ -1,7 +1,14 @@
-import asyncio
+import logging
+import select
+import socket
+import time
+from threading import Event
 
-import websockets
 from PySide6.QtCore import QThread, Signal
+
+from socket_protocol import ProtocolError, recv_frame, send_frame
+
+logger = logging.getLogger(__name__)
 
 
 class RealtimeThread(QThread):
@@ -9,77 +16,91 @@ class RealtimeThread(QThread):
     connection_changed = Signal(bool)
     error = Signal(str)
 
-    def __init__(self, url_factory, parent=None, headers_factory=None):
+    def __init__(self, host_factory, port_factory, token_factory, parent=None):
         super().__init__(parent)
-        self.url_factory = url_factory
-        self.headers_factory = headers_factory
+        self.host_factory = host_factory
+        self.port_factory = port_factory
+        self.token_factory = token_factory
         self.running = True
-        self._event_loop = None
-        self._main_task = None
+        self._socket: socket.socket | None = None
+        self._stop_event = Event()
 
     def run(self):
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        self._event_loop = loop
-        task = loop.create_task(self._loop())
-        self._main_task = task
-        try:
-            loop.run_until_complete(task)
-        except asyncio.CancelledError:
-            pass
-        finally:
-            pending = asyncio.all_tasks(loop)
-            for pending_task in pending:
-                pending_task.cancel()
-            if pending:
-                loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-            self._main_task = None
-            self._event_loop = None
-            loop.close()
-
-    async def _loop(self):
         delay = 1
         while self.running:
+            connection = None
             try:
-                async with websockets.connect(
-                    self.url_factory(),
-                    additional_headers=(
-                        self.headers_factory() if self.headers_factory else None
-                    ),
-                    open_timeout=10,
-                    ping_interval=20,
-                ) as socket:
-                    self.connection_changed.emit(True)
-                    delay = 1
-                    async for payload in socket:
-                        import json
-
-                        if isinstance(payload, str) and payload.startswith("{"):
-                            self.message.emit(json.loads(payload))
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                self.connection_changed.emit(False)
-                self.error.emit(
-                    "Kết nối thông báo thời gian thực bị gián đoạn "
-                    f"({type(exc).__name__}). Hệ thống sẽ tự kết nối lại."
+                connection = socket.create_connection(
+                    (self.host_factory(), self.port_factory()), timeout=10
                 )
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, 30)
+                connection.setblocking(True)
+                self._socket = connection
+                send_frame(
+                    connection,
+                    {"kind": "subscribe", "token": self.token_factory()},
+                )
+                if not select.select([connection], [], [], 10)[0]:
+                    raise TimeoutError("Realtime subscription timed out")
+                response, _ = recv_frame(connection)
+                message = response.get("message")
+                if response.get("kind") != "event" or not isinstance(message, dict):
+                    raise ProtocolError("Invalid realtime subscription response")
+                if message.get("type") == "unauthorized":
+                    raise PermissionError("Realtime session is no longer valid")
+                self.connection_changed.emit(True)
+                delay = 1
+                last_ping = time.monotonic()
+                while self.running:
+                    readable, _, _ = select.select([connection], [], [], 1)
+                    if not readable:
+                        if time.monotonic() - last_ping >= 20:
+                            send_frame(connection, {"kind": "ping"})
+                            last_ping = time.monotonic()
+                        continue
+                    event, _ = recv_frame(connection)
+                    payload = event.get("message")
+                    if event.get("kind") == "event" and isinstance(payload, dict):
+                        self.message.emit(payload)
+                        if payload.get("type") == "pong":
+                            last_ping = time.monotonic()
+            except (OSError, EOFError, ProtocolError, TimeoutError, PermissionError):
+                if self.running:
+                    logger.exception("Realtime TCP socket connection interrupted")
+                    self.connection_changed.emit(False)
+                    self.error.emit(
+                        "Kết nối thông báo đang gián đoạn. Hệ thống sẽ tự kết nối lại."
+                    )
+                    self._stop_event.wait(delay)
+                    delay = min(delay * 2, 30)
+            except Exception:
+                if self.running:
+                    logger.exception("Unexpected realtime TCP client failure")
+                    self.connection_changed.emit(False)
+                    self.error.emit(
+                        "Kết nối thông báo gặp lỗi. Hệ thống sẽ tự kết nối lại."
+                    )
+                    self._stop_event.wait(delay)
+                    delay = min(delay * 2, 30)
+            finally:
+                self._socket = None
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except OSError:
+                        logger.warning("Unable to close realtime socket cleanly", exc_info=True)
+        self.connection_changed.emit(False)
 
     def stop(self):
         self.running = False
         self.requestInterruption()
-        loop = self._event_loop
-        task = self._main_task
-        if loop is None or task is None or loop.is_closed():
-            return
-
-        def cancel_task():
-            if not task.done():
-                task.cancel()
-
-        try:
-            loop.call_soon_threadsafe(cancel_task)
-        except RuntimeError:
-            pass
+        self._stop_event.set()
+        connection = self._socket
+        if connection is not None:
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                connection.close()
+            except OSError:
+                logger.warning("Unable to stop realtime socket cleanly", exc_info=True)

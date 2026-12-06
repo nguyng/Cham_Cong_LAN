@@ -1,7 +1,7 @@
-# Kiến Trúc Và API — Hệ Thống Chấm Công Hawa's Food Đà Nẵng
+# Kiến Trúc TCP — Hệ Thống Chấm Công Hawa's Food Đà Nẵng
 
 > **Dự án**: Xây dựng hệ thống quản lý và chấm công trực tuyến định vị Geofencing thời gian thực cho Quán Hawa's Food Đà Nẵng  
-> **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ — Lớp 23CT1 (Khóa 2023)  
+> **Người hướng dẫn khoa học**: TS. Đặng Hùng Vĩ — Nhóm: Huan rose và dong bon (Lớp 23CT1)  
 > **Tài liệu tham chiếu**: [BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx](../BAO_CAO_DO_AN_HAWAS_FOOD_13_SO_DO_HOAN_CHINH.docx), [phan_tich_du_an_cham_cong.md](../phan_tich_du_an_cham_cong.md), [Module_ChamCong_LAN.md](../Module_ChamCong_LAN.md)
 
 ---
@@ -10,12 +10,13 @@
 
 ```text
        ┌─────────────────────────────────────────────────────────┐
-       │   Client: Web Mobile / AttendanceClient / Admin (Qt)    │
+       │          AttendanceClient / Admin (PySide6)             │
        └────────────────────────────┬────────────────────────────┘
-                                    │ HTTPS (REST API) + WSS (Live WebSocket) + UDP (Discovery)
+                                    │ TCP socket: JSON frames + binary payloads
+                                    │ UDP discovery (địa chỉ TCP server)
                                     ▼
        ┌─────────────────────────────────────────────────────────┐
-       │     AttendanceServer (FastAPI / Uvicorn - Cổng 8000)    │
+       │          AttendanceServer (TCP listener - Cổng 8000)    │
        ├─────────────────────────────────────────────────────────┤
        │ ├── MOD-01: Quản trị & Bảo mật hệ thống (JWT, RBAC)     │
        │ ├── MOD-02: Cấu hình Quán & Geofencing (Tọa độ, Wi-Fi)  │
@@ -48,36 +49,57 @@ Hệ thống quản lý thông tin qua 5 thực thể chính (Entities) và 8 b�
 
 ---
 
-## 3. Các Nhóm Đường Dẫn API Chính (FastAPI OpenAPI)
+## 3. Giao Thức Socket Ứng Dụng
 
-OpenAPI tương tác trực quan có tại: `http://127.0.0.1:8000/docs`.
+Server chỉ mở TCP listener trên địa chỉ/cổng cấu hình và hiển thị địa chỉ socket trong dashboard.
+Mỗi gói gồm độ dài header 4 byte (big-endian), header JSON có trường `payload_length`, rồi đến
+payload đúng độ dài đó. Lệnh nghiệp vụ được định danh bằng mã như `auth.login`,
+`attendance.check_in` hoặc `reports.attendance_xlsx`; tham số và thông tin xác thực nằm trong
+header, payload chứa JSON UTF-8 hoặc dữ liệu tệp nhị phân. Server gọi handler nghiệp vụ trực tiếp, trả kết quả và payload tương ứng trên socket; không dựng
+HTTP request hay chạy web framework.
+Kích thước header tối đa 1 MiB, payload tối đa 64 MiB. Kênh thông báo realtime là kết nối TCP
+dài hạn, được xác thực bằng phiên đăng nhập hiện có. UDP chỉ phục vụ broadcast discovery.
+Không có HTTP/HTTPS listener, WebSocket listener hoặc dịch vụ mạng tách rời; Server là ứng dụng
+Python đơn khối.
 
-### 3.1. Phân hệ MOD-01: Xác thực & Quản trị
-- `POST /api/v1/auth/login`: Xác thực tài khoản, cấp phát Access Token JWT.
-- `POST /api/v1/auth/logout`: Thu hồi token, kết thúc phiên làm việc.
-- `POST /api/v1/auth/change-password`: Đổi mật khẩu tài khoản.
-- `GET /api/v1/employees`, `POST /api/v1/employees`: Quản lý danh sách nhân sự quán.
+Client desktop giữ một adapter cục bộ để giao diện hiện có gọi các nghiệp vụ theo thao tác,
+nhưng trên đường truyền chỉ gửi mã lệnh TCP, đối số và credential; không gửi URL hay HTTP method.
+Socket dispatcher gọi trực tiếp hàm handler nghiệp vụ qua bộ đăng ký lệnh trong tiến trình.
+Danh mục thao tác chỉ liên kết command ID với handler, không tạo endpoint hay dịch vụ web.
 
-### 3.2. Phân hệ MOD-02: Cấu hình Quán & Geofencing
-- `GET/PUT /api/v1/system/settings`: Cấu hình toạ độ quán Hawa's Food ($lat, lng$), bán kính $50\,\text{m}$.
-- `GET /api/v1/system/client-connections`: Danh sách máy trạm kết nối trong mạng.
+Ví dụ header của lệnh chấm công:
 
-### 3.3. Phân hệ MOD-03: Quản lý Ca làm & Phân ca
-- `GET/POST /api/v1/shifts`: Danh mục ca làm việc (khung giờ bắt đầu, kết thúc).
-- `GET/POST /api/v1/shift-assignments` (hoặc `/schedules`): Lập lịch phân ca theo tuần, tự động kiểm tra xung đột trùng ca.
+```json
+{
+  "kind": "command",
+  "command": "system.health",
+  "arguments": {"path": {}, "query": {}},
+  "credentials": {"token": null},
+  "payload_length": 0
+}
+```
 
-### 3.4. Phân hệ MOD-04: Điểm danh Geofencing & Live WebSocket
-- `POST /api/v1/attendance/check-in`: Điểm danh vào ca; Server thẩm định toạ độ bằng giải thuật Haversine ($d \le 50\,\text{m}$).
-- `POST /api/v1/attendance/check-out`: Điểm danh ra ca; tính toán tổng giờ làm việc thực tế (`work_hours`).
-- `GET /api/v1/attendance/history`: Xem lịch sử điểm danh cá nhân hoặc toàn quán.
-- `GET /api/v1/ws`: Kênh WebSocket Full-duplex phát sự kiện chấm công thời gian thực $(< 100\,\text{ms})$ lên Dashboard Quản lý ca.
+Lệnh cần dữ liệu gửi JSON UTF-8 trong payload; các lệnh trả tệp gửi dữ liệu nhị phân nguyên trạng
+trong payload phản hồi.
 
-### 3.5. Phân hệ MOD-05: Giải trình, Khóa sổ & Báo cáo
-- `POST /api/v1/attendance/adjustments` (hoặc requests): Gửi đơn giải trình quên bấm công kèm lý do/ảnh.
-- `POST /api/v1/attendance/adjustments/{id}/approve`: Quản lý phê duyệt giải trình, tự động bù giờ công.
-- `POST /api/v1/leaves`, `POST /api/v1/leaves/{id}/cancel`: Quản lý và hủy đơn nghỉ phép.
-- `GET /api/v1/reports/summary`, `GET /api/v1/reports/excel`: Tổng hợp ngày công và xuất file Excel (.xlsx).
-- `POST /api/v1/admin/backup`, `/admin/restore/{filename}`: Sao lưu và khôi phục SQLite online.
+### 3.1. Nghiệp vụ MOD-01: Xác thực & Quản trị
+Gói lệnh hỗ trợ đăng nhập/đăng xuất, quản lý nhân sự, vai trò, thiết bị, phân quyền,
+kiểm toán và cài đặt hệ thống.
+
+### 3.2. Nghiệp vụ MOD-02: Cấu hình Quán & Geofencing
+Các lệnh cấu hình vị trí quán, bán kính geofence và xem địa chỉ IP của máy trạm đang
+duy trì kết nối realtime.
+
+### 3.3. Nghiệp vụ MOD-03: Quản lý Ca làm & Phân ca
+Các lệnh quản lý ca, phân lịch theo ngày/tuần và kiểm tra xung đột lịch làm.
+
+### 3.4. Nghiệp vụ MOD-04: Điểm danh Geofencing & Realtime TCP
+Gói lệnh chấm công vào/ra được thẩm định theo lịch, thiết bị, GPS/IP và quyền người dùng.
+Kết quả và thông báo quản lý được gửi qua các gói tin trên kết nối TCP dài hạn.
+
+### 3.5. Nghiệp vụ MOD-05: Giải trình, Khóa sổ & Báo cáo
+Các lệnh xử lý giải trình, nghỉ phép, làm thêm, lương, báo cáo, sao lưu/khôi phục.
+Tệp Excel/PDF được trả nguyên dạng nhị phân trong payload của gói tin TCP.
 
 ---
 
@@ -89,7 +111,7 @@ $$a = \sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_1) \cdot \cos(\phi_2) 
 $$c = 2 \cdot \text{atan2}\left(\sqrt{a}, \sqrt{1-a}\right)$$
 $$d = R \cdot c \quad (\text{với } R = 6.371.000\,\text{m})$$
 
-- Nếu $d \le 50\,\text{m}$: Bản ghi chấm công hợp lệ $\rightarrow$ ghi nhận vào CSDL và broadcast qua WebSocket.
+- Nếu $d \le 50\,\text{m}$: Bản ghi chấm công hợp lệ $\rightarrow$ ghi nhận vào CSDL và broadcast qua TCP socket.
 - Nếu $d > 50\,\text{m}$: Server từ chối ghi nhận và gửi thông báo lỗi kèm khoảng cách thực tế đang cách quán.
 - Khi không có GPS: Hệ thống kích hoạt cơ chế dự phòng kiểm tra IP Client phải thuộc mạng Wi-Fi nội bộ của quán (`ALLOW_LAN_IP_LOCATION_FALLBACK`).
 
