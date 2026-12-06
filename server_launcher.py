@@ -1,14 +1,14 @@
 import argparse
+import asyncio
 import ctypes
 import getpass
-import os
+import logging
 import sys
 from pathlib import Path
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "server"))
 
-import uvicorn  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
@@ -42,18 +42,9 @@ def require_packaged_runtime_config():
 
 
 def run_migrations(database_url: str):
-    if database_url.startswith("sqlite:///"):
-        database_path = sqlite_database_path(database_url)
-        if database_path != Path(":memory:"):
-            database_path.parent.mkdir(parents=True, exist_ok=True)
-    else:
-        from app.database.session import Base, make_engine
-        from app.models import entities  # noqa: F401
-
-        pg_engine = make_engine(database_url)
-        Base.metadata.create_all(bind=pg_engine, checkfirst=True)
-        pg_engine.dispose()
-        return
+    database_path = sqlite_database_path(database_url)
+    if database_path != Path(":memory:"):
+        database_path.parent.mkdir(parents=True, exist_ok=True)
     config_path = ROOT / "server" / "alembic.ini"
     script_path = ROOT / "server" / "alembic"
     if not config_path.is_file() or not script_path.is_dir():
@@ -66,6 +57,11 @@ def run_migrations(database_url: str):
 
 def command_line():
     parser = argparse.ArgumentParser(description="LAN Attendance Server")
+    parser.add_argument(
+        "--console",
+        action="store_true",
+        help="Chạy server trong console thay vì giao diện quản lý",
+    )
     commands = parser.add_subparsers(dest="command")
     bootstrap = commands.add_parser("bootstrap-admin", help="Tạo Admin đầu tiên")
     bootstrap.add_argument("--username", required=True)
@@ -78,6 +74,10 @@ def command_line():
 def main():
     configure_console_encoding()
     configure_console_window()
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
     require_packaged_runtime_config()
     arguments = command_line()
     settings = get_settings()
@@ -104,22 +104,31 @@ def main():
             raise SystemExit(str(exc)) from exc
         print("Đã tạo Admin an toàn. Không ghi mật khẩu ra tệp hoặc màn hình.")
         return
-    port = int(os.environ.get("PORT") or settings.server_port)
-    print("=" * 64)
-    print("ATTENDANCE SERVER — CỬA SỔ QUẢN LÝ SERVER")
-    print(f"Địa chỉ: {settings.server_host}:{port}")
-    print("Nhấn Ctrl+C hoặc đóng cửa sổ này để dừng Server.")
-    print("=" * 64)
-    uvicorn.run(
-        "app.main:app",
-        host=settings.server_host,
-        port=port,
-        proxy_headers=True,
-        forwarded_allow_ips="*",
-        ssl_certfile=settings.tls_cert_file,
-        ssl_keyfile=settings.tls_key_file,
-    )
+    try:
+        if arguments.console:
+            print("=" * 64, flush=True)
+            print("ATTENDANCE SERVER — TCP SOCKET", flush=True)
+            print(f"Socket bind: {settings.server_host}:{settings.server_port}", flush=True)
+            print("Dùng Ctrl+C để dừng Server.", flush=True)
+            print("=" * 64, flush=True)
+            from app.services.socket_server import serve
+
+            asyncio.run(serve(settings.server_host, settings.server_port))
+            return 0
+        from server_ui import launch_server_gui
+
+        return launch_server_gui(settings.server_host, settings.server_port)
+    except KeyboardInterrupt:
+        print("\nĐã dừng Server theo yêu cầu.")
+    except Exception as exc:
+        print("\nServer không thể khởi động hoặc đã dừng đột ngột.")
+        print(
+            "Hãy kiểm tra cấu hình, cổng máy chủ và trạng thái cơ sở dữ liệu. "
+            f"Chi tiết: {exc}"
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

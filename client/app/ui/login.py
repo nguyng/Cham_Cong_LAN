@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from app.network.api import ApiError
+from app.network.socket_client import SocketError
 from app.ui.icons import decorate_button
 
 
@@ -51,7 +51,7 @@ class LoginDialog(QDialog):
         form.addRow("Mật khẩu", self.password)
         layout.addLayout(form)
         buttons = QHBoxLayout()
-        discover = QPushButton("Tìm Server")
+        discover = QPushButton("Tìm máy chủ")
         discover.setProperty("secondary", True)
         login = QPushButton("Đăng nhập")
         decorate_button(discover)
@@ -64,29 +64,29 @@ class LoginDialog(QDialog):
         buttons.addWidget(discover)
         buttons.addWidget(login)
         layout.addLayout(buttons)
-        self.server = QLabel(self.api.config["server_url"])
+        self.server = QLabel(self.api.server_address)
         self.server.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.server)
 
     def find_server(self):
         try:
-            url = self.api.discover()
-        except (ApiError, OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Không thể tìm Server", str(exc))
+            address = self.api.discover()
+        except (SocketError, OSError, ValueError) as exc:
+            message = str(exc) if isinstance(exc, SocketError) else "Không thể tìm máy chủ trong mạng."
+            QMessageBox.warning(self, "Không tìm thấy máy chủ", message)
             return
-        if url:
+        if address:
             try:
-                self.api.set_server(url)
-            except ApiError as exc:
-                QMessageBox.warning(self, "Không thể lưu Server", str(exc))
+                self.api.set_server(address)
+            except SocketError as exc:
+                QMessageBox.warning(self, "Không thể lưu địa chỉ máy chủ", str(exc))
                 return
-            self.server.setText(url)
+            self.server.setText(self.api.server_address)
         else:
             QMessageBox.warning(
                 self,
-                "Không tìm thấy Server",
-                "Không tìm thấy Server trong mạng LAN.\n\n"
-                "Hãy kiểm tra Server đang chạy, máy đang cùng mạng LAN và Firewall cho phép UDP.",
+                "Không tìm thấy máy chủ",
+                "Hãy kiểm tra máy chủ đang chạy và thiết bị đang cùng mạng.",
             )
 
     def submit(self):
@@ -106,7 +106,7 @@ class LoginDialog(QDialog):
                 password,
                 register_device=not self.admin_only,
             )
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.critical(self, "Đăng nhập thất bại", str(exc))
             return
         self.accept()
