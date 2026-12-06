@@ -4,9 +4,10 @@ import argparse
 import os
 import sqlite3
 import sys
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_ROOT = ROOT / "server"
@@ -33,7 +34,24 @@ def arguments():
         action="store_true",
         help="Không tạo 5 bản sao lưu kiểm thử",
     )
+    parser.add_argument(
+        "--if-empty",
+        action="store_true",
+        help="Chỉ nạp khi database chưa có tài khoản; không thay đổi database đang sử dụng",
+    )
     return parser.parse_args()
+
+
+def database_has_users(database_path: Path) -> bool:
+    if not database_path.is_file():
+        return False
+    with sqlite3.connect(database_path) as connection:
+        users_table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        if users_table is None:
+            return False
+        return connection.execute("SELECT EXISTS(SELECT 1 FROM users LIMIT 1)").fetchone()[0] == 1
 
 
 def prepare_runtime(database_path: Path):
@@ -54,6 +72,7 @@ def prepare_runtime(database_path: Path):
 
 
 def seed(database_path: Path):
+    from app.core.config import get_settings
     from app.core.security import hash_password, hash_token
     from app.database.session import SessionLocal
     from app.models.entities import (
@@ -84,8 +103,9 @@ def seed(database_path: Path):
     )
     from sqlalchemy import delete, select, update
 
+    work_timezone = ZoneInfo(get_settings().work_timezone)
     now = datetime.now(UTC)
-    today = date.today()
+    today = datetime.now(work_timezone).date()
 
     def upsert(db, model, filters, values):
         item = db.scalar(select(model).filter_by(**filters))
@@ -125,11 +145,11 @@ def seed(database_path: Path):
             rename_legacy(db, Department, "code", old_code, new_code)
 
         department_data = [
-            ("PB01", "Hành chính - Nhân sự"),
-            ("PB02", "Kế toán"),
-            ("PB03", "Kinh doanh"),
-            ("PB04", "Công nghệ"),
-            ("PB05", "Vận hành"),
+            ("PB01", "Phục vụ"),
+            ("PB02", "Pha chế"),
+            ("PB03", "Bếp"),
+            ("PB04", "Thu ngân"),
+            ("PB05", "Quản lý & vận hành"),
         ]
         departments = [
             upsert(
@@ -149,11 +169,11 @@ def seed(database_path: Path):
             rename_legacy(db, Position, "code", old_code, new_code)
 
         position_data = [
-            ("CV01", "Nhân viên"),
-            ("CV02", "Chuyên viên"),
-            ("CV03", "Trưởng phòng"),
-            ("CV04", "Giám sát"),
-            ("CV05", "Kỹ thuật viên"),
+            ("CV01", "Nhân viên phục vụ"),
+            ("CV02", "Nhân viên pha chế"),
+            ("CV03", "Quản lý ca"),
+            ("CV04", "Trưởng ca"),
+            ("CV05", "Nhân viên thu ngân"),
         ]
         positions = [
             upsert(db, Position, {"code": code}, {"name": name, "active": True})
@@ -168,10 +188,10 @@ def seed(database_path: Path):
             rename_legacy(db, Shift, "code", old_code, new_code)
 
         shift_data = [
-            ("CA01", "Hành chính", time(8), time(17), 60, 10, 10),
-            ("CA02", "Ca sáng", time(7), time(15), 45, 5, 5),
-            ("CA03", "Ca chiều", time(15), time(23), 45, 5, 5),
-            ("CA04", "Ca đêm", time(22), time(6), 60, 10, 10),
+            ("CA01", "Ca sáng quán ăn", time(6), time(14), 45, 10, 10),
+            ("CA02", "Ca chiều quán ăn", time(14), time(22), 45, 10, 10),
+            ("CA03", "Ca tối & cuối tuần", time(17), time(23), 45, 10, 10),
+            ("CA04", "Ca quản lý", time(8), time(17), 60, 10, 10),
             ("CA05", "Ca linh hoạt", time(9), time(18), 60, 15, 15),
         ]
         shifts = [
@@ -289,63 +309,63 @@ def seed(database_path: Path):
         employee_data = [
             (
                 "NV001",
-                "Nguyễn Minh Anh",
-                "admin@company.local",
+                "Ngô Đức An",
+                "admin@hawasfood.local",
                 "admin",
                 "123456",
                 RoleName.ADMIN,
-                0,
-                2,
-                Decimal("30000000"),
-                Decimal("2000000"),
-            ),
-            (
-                "NV002",
-                "Trần Hoàng Nam",
-                "manage@company.local",
-                "manage",
-                "123456",
-                RoleName.MANAGER,
-                1,
-                2,
-                Decimal("25000000"),
-                Decimal("1500000"),
-            ),
-            (
-                "NV003",
-                "Nguyễn An",
-                "user1@company.local",
-                "user1",
-                "123456",
-                RoleName.EMPLOYEE,
-                1,
-                0,
-                Decimal("15000000"),
-                Decimal("1000000"),
-            ),
-            (
-                "NV004",
-                "Trần Bình",
-                "user2@company.local",
-                "user2",
-                "123456",
-                RoleName.EMPLOYEE,
-                3,
                 4,
+                2,
                 Decimal("18000000"),
                 Decimal("1200000"),
             ),
             (
+                "NV002",
+                "Nguyễn Văn Nguyên",
+                "manage@hawasfood.local",
+                "manage",
+                "123456",
+                RoleName.MANAGER,
+                4,
+                2,
+                Decimal("15000000"),
+                Decimal("1000000"),
+            ),
+            (
+                "NV003",
+                "Trần Đức Trí",
+                "user1@hawasfood.local",
+                "user1",
+                "123456",
+                RoleName.EMPLOYEE,
+                0,
+                0,
+                Decimal("8500000"),
+                Decimal("500000"),
+            ),
+            (
+                "NV004",
+                "Nguyễn Ngọc Thương",
+                "user2@hawasfood.local",
+                "user2",
+                "123456",
+                RoleName.EMPLOYEE,
+                1,
+                1,
+                Decimal("9000000"),
+                Decimal("600000"),
+            ),
+            (
                 "NV005",
-                "Lê Chi",
-                "user3@company.local",
+                "Vũ Huy Hoàng",
+                "user3@hawasfood.local",
                 "user3",
                 "123456",
                 RoleName.EMPLOYEE,
-                4,
                 3,
-                Decimal("17000000"),
-                Decimal("1100000"),
+                4,
+                Decimal("8800000"),
+                Decimal("550000"),
             ),
         ]
         employees = []
@@ -388,6 +408,7 @@ def seed(database_path: Path):
                     "role_id": roles[role_name].id,
                     "employee_id": employee.id,
                     "active": True,
+                    "is_root_admin": username == "admin",
                     "failed_login_count": 0,
                     "locked_until": None,
                 },
@@ -455,7 +476,7 @@ def seed(database_path: Path):
                         "fingerprint_hash": fingerprint_hash,
                     },
                     {
-                        "device_name": f"PC-{index + 1:02d}",
+                        "device_name": f"Máy chấm công quán - {index + 1:02d}",
                         "approved": index != 4,
                         "active": True,
                         "last_ip": f"127.0.0.{index + 1}",
@@ -495,10 +516,10 @@ def seed(database_path: Path):
         assignments = []
         gps_coordinates = [
             (10.776889, 106.700806),
-            (10.779784, 106.699019),
-            (10.773241, 106.703183),
-            (10.781102, 106.696325),
-            (10.775514, 106.706412),
+            (10.776950, 106.700850),
+            (10.776820, 106.700760),
+            (10.776910, 106.700880),
+            (10.776840, 106.700730),
         ]
         for index, (employee, shift, device) in enumerate(
             zip(employees, shifts, devices, strict=False)
@@ -510,17 +531,19 @@ def seed(database_path: Path):
                 {"employee_id": employee.id, "work_date": work_date},
                 {"shift_id": shift.id},
             )
-            check_in = datetime.combine(work_date, shift.start_time, tzinfo=UTC) + timedelta(
-                minutes=(0, 22, 0, 18, 3)[index]
-            )
+            check_in = (
+                datetime.combine(work_date, shift.start_time, tzinfo=work_timezone)
+                + timedelta(minutes=(0, 22, 0, 18, 3)[index])
+            ).astimezone(UTC)
             check_out = None
             if index < 4:
                 end_date = work_date + timedelta(
                     days=1 if shift.end_time <= shift.start_time else 0
                 )
-                check_out = datetime.combine(end_date, shift.end_time, tzinfo=UTC) + timedelta(
-                    minutes=(60, 45, 30, -25, 0)[index]
-                )
+                check_out = (
+                    datetime.combine(end_date, shift.end_time, tzinfo=work_timezone)
+                    + timedelta(minutes=(60, 45, 30, -25, 0)[index])
+                ).astimezone(UTC)
             attendance = upsert(
                 db,
                 AttendanceRecord,
@@ -551,8 +574,8 @@ def seed(database_path: Path):
                     "device_id": device.id,
                     "status": attendance_statuses[index],
                     "late_minutes": (0, 22, 0, 18, 0)[index],
-                    "early_leave_minutes": (0, 0, 0, 25, 0)[index],
-                    "worked_minutes": (540, 503, 510, 437, 0)[index],
+                    "early_leave_minutes": (0, 0, 0, 15, 0)[index],
+                    "worked_minutes": (495, 458, 465, 377, 0)[index],
                     "break_minutes": shift.break_minutes,
                     "overtime_minutes": (60, 45, 30, 0, 0)[index],
                     "approved_overtime_minutes": (60, 0, 0, 0, 0)[index],
@@ -608,7 +631,7 @@ def seed(database_path: Path):
             rename_legacy(db, LeaveType, "code", old_code, new_code)
 
         leave_type_data = [
-            ("PN", "Phép năm", True, True),
+            ("PN", "Nghỉ phép cá nhân", True, True),
             ("OM", "Nghỉ ốm", True, True),
             ("KLUONG", "Nghỉ không lương", False, False),
             ("CUOI", "Nghỉ cưới", True, False),
@@ -752,7 +775,7 @@ def seed(database_path: Path):
 
         db.execute(delete(SystemSetting).where(SystemSetting.key.like("demo.%")))
         setting_data = [
-            ("company.name", {"text": "Công ty TNHH ABC"}, "Tên đơn vị"),
+            ("company.name", {"text": "Quán Hawa's Food Đà Nẵng"}, "Tên đơn vị"),
             ("work.timezone", {"value": "Asia/Ho_Chi_Minh"}, "Múi giờ làm việc"),
             ("random_check.policy", {"enabled": True, "minutes": 120}, "Random Check"),
             ("attendance.policy", {"allow_early_check_in": 30}, "Chấm công"),
@@ -940,6 +963,9 @@ def main():
     configure_console_encoding()
     options = arguments()
     database_path = options.database.resolve()
+    if options.if_empty and database_has_users(database_path):
+        print(f"Database đã có tài khoản, bỏ qua dữ liệu mẫu: {database_path}")
+        return
     prepare_runtime(database_path)
     summary = seed(database_path)
     legacy_findings = find_legacy_demo_values(database_path)
