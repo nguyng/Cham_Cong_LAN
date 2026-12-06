@@ -1,5 +1,5 @@
-"""ASGI entry point; domain routers are assembled in ``app.api.application``."""
+"""In-process command services used by the TCP server and desktop apps."""
 
-from app.api.application import app, manager
+from app.services.connection_manager import manager
 
-__all__ = ["app", "manager"]
+__all__ = ["manager"]

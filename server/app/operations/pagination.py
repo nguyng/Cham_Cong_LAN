@@ -1,9 +1,10 @@
 from typing import Annotated, Callable, TypeVar
 
-from fastapi import Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
+
+from app.commands import Depends, Query
 
 
 class Pagination:

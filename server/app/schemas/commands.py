@@ -1,8 +1,11 @@
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, model_validator
+
+from app.core.config import get_settings
 
 Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -31,6 +34,7 @@ class TokenResponse(BaseModel):
     role: str
     user_id: int
     employee_id: int | None
+    is_root_admin: bool = False
 
 
 class PasswordChange(BaseModel):
@@ -136,6 +140,16 @@ class AdjustmentIn(BaseModel):
 
     @model_validator(mode="after")
     def valid_times(self):
+        work_timezone = ZoneInfo(get_settings().work_timezone)
+        for field_name in ("proposed_check_in", "proposed_check_out"):
+            value = getattr(self, field_name)
+            if value is not None:
+                normalized = (
+                    value.replace(tzinfo=work_timezone)
+                    if value.tzinfo is None
+                    else value
+                ).astimezone(UTC)
+                setattr(self, field_name, normalized)
         if not self.proposed_check_in and not self.proposed_check_out:
             raise ValueError("Phải đề xuất ít nhất giờ check-in hoặc check-out")
         if (
