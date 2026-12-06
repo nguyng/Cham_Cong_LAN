@@ -2,22 +2,11 @@
 
 from datetime import date, timedelta
 
-from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.common import (
-    audit,
-    employee_dict,
-    employee_identity,
-    enforce_employee_scope,
-    ensure_employee,
-    now_utc,
-    protect_admin_continuity,
-    validate_date_range,
-)
-from app.api.pagination import Pagination, paginated
+from app.commands import CommandError
 from app.core.security import hash_password, hash_token
 from app.models.entities import (
     AttendanceRecord,
@@ -32,7 +21,19 @@ from app.models.entities import (
     ShiftAssignment,
     User,
 )
-from app.schemas.api import (
+from app.operations.common import (
+    audit,
+    employee_dict,
+    employee_identity,
+    enforce_employee_scope,
+    ensure_employee,
+    now_utc,
+    protect_admin_continuity,
+    protect_root_admin,
+    validate_date_range,
+)
+from app.operations.pagination import Pagination, paginated
+from app.schemas.commands import (
     AssignmentIn,
     DepartmentIn,
     DeviceIn,
@@ -41,6 +42,7 @@ from app.schemas.api import (
     PositionIn,
     ShiftIn,
 )
+from app.services.hard_delete import hard_delete_record
 
 
 def validate_employee_references(
@@ -49,16 +51,36 @@ def validate_employee_references(
     if department_id is not None:
         department = db.get(Department, department_id)
         if not department or not department.active:
-            raise HTTPException(409, "Phòng ban không tồn tại hoặc đã ngừng hoạt động")
+            raise CommandError(409, "Phòng ban không tồn tại hoặc đã ngừng hoạt động")
     if position_id is not None:
         position = db.get(Position, position_id)
         if not position or not position.active:
-            raise HTTPException(409, "Chức vụ không tồn tại hoặc đã ngừng hoạt động")
+            raise CommandError(409, "Chức vụ không tồn tại hoặc đã ngừng hoạt động")
+
+
+def validate_department_manager(
+    db: Session,
+    department_id: int | None,
+    manager_employee_id: int | None,
+) -> None:
+    if manager_employee_id is None:
+        return
+    manager = db.get(Employee, manager_employee_id)
+    if not manager or not manager.active:
+        raise CommandError(409, "Người quản lý không tồn tại hoặc đã ngừng hoạt động")
+    if department_id is not None and manager.department_id != department_id:
+        raise CommandError(409, "Người quản lý phải thuộc phòng ban đang cập nhật")
 
 
 def create_department_record(
     db: Session, payload: DepartmentIn, admin: User, ip: str
 ) -> dict:
+    if payload.manager_employee_id is not None:
+        validate_department_manager(db, None, payload.manager_employee_id)
+        raise CommandError(
+            409,
+            "Hãy gán người quản lý sau khi đã tạo và liên kết nhân viên vào phòng ban",
+        )
     item = Department(**payload.model_dump())
     db.add(item)
     try:
@@ -74,7 +96,7 @@ def create_department_record(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Mã hoặc tên phòng ban đã tồn tại") from None
+        raise CommandError(409, "Mã hoặc tên phòng ban đã tồn tại") from None
     db.refresh(item)
     return {"id": item.id, **payload.model_dump()}
 
@@ -105,7 +127,8 @@ def update_department_record(
 ) -> dict:
     item = db.get(Department, department_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy phòng ban")
+        raise CommandError(404, "Không tìm thấy phòng ban")
+    validate_department_manager(db, item.id, payload.manager_employee_id)
     before = {"code": item.code, "name": item.name, "manager_employee_id": item.manager_employee_id}
     for key, value in payload.model_dump().items():
         setattr(item, key, value)
@@ -122,14 +145,14 @@ def update_department_record(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Mã hoặc tên phòng ban đã tồn tại") from None
+        raise CommandError(409, "Mã hoặc tên phòng ban đã tồn tại") from None
     return {"id": item.id, **payload.model_dump(), "active": item.active}
 
 
 def deactivate_department_record(db: Session, department_id: int) -> None:
     item = db.get(Department, department_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy phòng ban")
+        raise CommandError(404, "Không tìm thấy phòng ban")
     item.active = False
     db.commit()
 
@@ -141,7 +164,7 @@ def create_position_record(db: Session, payload: PositionIn) -> dict:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Chức vụ đã tồn tại") from None
+        raise CommandError(409, "Chức vụ đã tồn tại") from None
     db.refresh(item)
     return {"id": item.id, **payload.model_dump()}
 
@@ -163,20 +186,20 @@ def query_positions(
 def update_position_record(db: Session, position_id: int, payload: PositionIn) -> dict:
     item = db.get(Position, position_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy chức vụ")
+        raise CommandError(404, "Không tìm thấy chức vụ")
     item.code, item.name = payload.code, payload.name
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Mã hoặc tên chức vụ đã tồn tại") from None
+        raise CommandError(409, "Mã hoặc tên chức vụ đã tồn tại") from None
     return {"id": item.id, "code": item.code, "name": item.name, "active": item.active}
 
 
 def deactivate_position_record(db: Session, position_id: int) -> None:
     item = db.get(Position, position_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy chức vụ")
+        raise CommandError(404, "Không tìm thấy chức vụ")
     item.active = False
     db.commit()
 
@@ -187,24 +210,31 @@ def create_employee_record(
     validate_employee_references(db, payload.department_id, payload.position_id)
     role = db.scalar(select(Role).where(Role.name == RoleName(payload.role)))
     if not role:
-        raise HTTPException(409, "Chưa khởi tạo vai trò hệ thống")
+        raise CommandError(409, "Chưa khởi tạo vai trò hệ thống")
     employee_data = payload.model_dump(exclude={"username", "temporary_password", "role"})
     item = Employee(**employee_data)
-    db.add(item)
-    db.flush()
-    user = User(
-        username=payload.username,
-        password_hash=hash_password(payload.temporary_password),
-        role_id=role.id,
-        employee_id=item.id,
-    )
-    db.add(user)
-    audit(db, "EMPLOYEE_CREATED", admin, ip, item, after=employee_data)
     try:
+        db.add(item)
+        db.flush()
+        user = User(
+            username=payload.username,
+            password_hash=hash_password(payload.temporary_password),
+            role_id=role.id,
+            employee_id=item.id,
+        )
+        db.add(user)
+        audit(
+            db,
+            "EMPLOYEE_CREATED",
+            admin,
+            ip,
+            item,
+            after=payload.model_dump(exclude={"temporary_password"}, mode="json"),
+        )
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Mã nhân viên, email hoặc username đã tồn tại") from None
+        raise CommandError(409, "Mã nhân viên, email hoặc username đã tồn tại") from None
     db.refresh(item)
     return employee_dict(item)
 
@@ -242,7 +272,10 @@ def update_employee_record(
 ) -> dict:
     item = db.get(Employee, employee_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy nhân viên")
+        raise CommandError(404, "Không tìm thấy nhân viên")
+    linked_user = db.scalar(select(User).where(User.employee_id == item.id))
+    if linked_user:
+        protect_root_admin(linked_user, admin)
     validate_employee_references(db, payload.department_id, payload.position_id)
     before = employee_dict(item)
     for key, value in payload.model_dump().items():
@@ -260,7 +293,7 @@ def update_employee_record(
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Email đã thuộc nhân viên khác") from None
+        raise CommandError(409, "Email đã thuộc nhân viên khác") from None
     return employee_dict(item)
 
 
@@ -269,9 +302,11 @@ def set_employee_active_state(
 ) -> dict:
     item = db.get(Employee, employee_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy nhân viên")
+        raise CommandError(404, "Không tìm thấy nhân viên")
     before = {"active": item.active}
     user = db.scalar(select(User).where(User.employee_id == item.id))
+    if user:
+        protect_root_admin(user, admin)
     if not active:
         open_attendance = db.scalar(
             select(func.count(AttendanceRecord.id)).where(
@@ -280,7 +315,7 @@ def set_employee_active_state(
             )
         )
         if open_attendance:
-            raise HTTPException(409, "Nhân viên đang có ca mở; hãy check-out trước khi vô hiệu hóa")
+            raise CommandError(409, "Nhân viên đang có ca mở; hãy check-out trước khi vô hiệu hóa")
     if user and item.active and not active:
         protect_admin_continuity(db, user, admin)
     item.active = active
@@ -303,7 +338,7 @@ def create_shift_record(db: Session, payload: ShiftIn) -> dict:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Mã ca đã tồn tại") from None
+        raise CommandError(409, "Mã ca đã tồn tại") from None
     db.refresh(item)
     return {"id": item.id, **payload.model_dump()}
 
@@ -335,21 +370,21 @@ def query_shifts(
 def update_shift_record(db: Session, shift_id: int, payload: ShiftIn) -> dict:
     item = db.get(Shift, shift_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy ca làm")
+        raise CommandError(404, "Không tìm thấy ca làm")
     for key, value in payload.model_dump().items():
         setattr(item, key, value)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Mã ca đã tồn tại") from None
+        raise CommandError(409, "Mã ca đã tồn tại") from None
     return {"id": item.id, **payload.model_dump(), "active": item.active}
 
 
 def deactivate_shift_record(db: Session, shift_id: int) -> None:
     item = db.get(Shift, shift_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy ca làm")
+        raise CommandError(404, "Không tìm thấy ca làm")
     item.active = False
     db.commit()
 
@@ -359,15 +394,35 @@ def create_shift_assignments(
 ) -> dict:
     employee = enforce_employee_scope(db, manager_user, payload.employee_id)
     if not employee.active:
-        raise HTTPException(409, "Nhân viên đã ngừng hoạt động")
+        raise CommandError(409, "Nhân viên đã ngừng hoạt động")
     shift = db.get(Shift, payload.shift_id)
     if not shift or not shift.active:
-        raise HTTPException(409, "Ca làm không tồn tại hoặc đã ngừng hoạt động")
+        raise CommandError(409, "Ca làm không tồn tại hoặc đã ngừng hoạt động")
     results = []
+    conflicts = []
+    planned_dates = []
     for offset in range((payload.end_date - payload.start_date).days + 1):
         work_date = payload.start_date + timedelta(days=offset)
         if work_date.weekday() not in payload.weekdays:
             continue
+        planned_dates.append(work_date)
+        existing = db.scalar(
+            select(ShiftAssignment).where(
+                ShiftAssignment.employee_id == payload.employee_id,
+                ShiftAssignment.work_date == work_date,
+            )
+        )
+        if existing and existing.shift_id != payload.shift_id:
+            conflicts.append(work_date)
+    if not planned_dates:
+        raise CommandError(400, "Khoảng ngày không chứa thứ làm việc đã chọn")
+    if conflicts:
+        conflict_dates = ", ".join(work_date.strftime("%d/%m/%Y") for work_date in conflicts)
+        raise CommandError(
+            409,
+            f"Ngày trùng lịch: {conflict_dates}. Hãy bỏ hoặc chọn lại ngày này.",
+        )
+    for work_date in planned_dates:
         existing = db.scalar(
             select(ShiftAssignment).where(
                 ShiftAssignment.employee_id == payload.employee_id,
@@ -375,15 +430,12 @@ def create_shift_assignments(
             )
         )
         if existing:
-            existing.shift_id = payload.shift_id
-        else:
-            item = ShiftAssignment(
-                employee_id=payload.employee_id, shift_id=payload.shift_id, work_date=work_date
-            )
-            db.add(item)
+            continue
+        item = ShiftAssignment(
+            employee_id=payload.employee_id, shift_id=payload.shift_id, work_date=work_date
+        )
+        db.add(item)
         results.append(work_date)
-    if not results:
-        raise HTTPException(400, "Khoảng ngày không chứa thứ làm việc đã chọn")
     db.commit()
     return {"assigned_dates": results, "count": len(results)}
 
@@ -475,7 +527,7 @@ def register_employee_device(
         )
         if existing:
             return {"id": existing.id, "approved": existing.approved}
-        raise HTTPException(409, "Không thể đăng ký thiết bị") from None
+        raise CommandError(409, "Không thể đăng ký thiết bị") from None
     db.refresh(item)
     return {"id": item.id, "approved": item.approved}
 
@@ -485,10 +537,10 @@ def set_device_approval(
 ) -> dict:
     item = db.get(Device, device_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy thiết bị")
+        raise CommandError(404, "Không tìm thấy thiết bị")
     enforce_employee_scope(db, reviewer, item.employee_id)
     if approved and not item.active:
-        raise HTTPException(409, "Thiết bị đã bị xóa; nhân viên phải đăng ký lại trước khi duyệt")
+        raise CommandError(409, "Thiết bị đã bị xóa; nhân viên phải đăng ký lại trước khi duyệt")
     if not approved:
         open_attendance = db.scalar(
             select(func.count(AttendanceRecord.id)).where(
@@ -497,7 +549,7 @@ def set_device_approval(
             )
         )
         if open_attendance:
-            raise HTTPException(409, "Thiết bị đang được dùng cho ca mở; hãy check-out trước khi thu hồi")
+            raise CommandError(409, "Thiết bị đang được dùng cho ca mở; hãy check-out trước khi thu hồi")
     before = {"approved": item.approved}
     item.approved = approved
     audit(
@@ -551,7 +603,7 @@ def remove_device_record(
 ) -> dict:
     item = db.get(Device, device_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy thiết bị")
+        raise CommandError(404, "Không tìm thấy thiết bị")
     enforce_employee_scope(db, reviewer, item.employee_id)
     open_attendance = db.scalar(
         select(func.count(AttendanceRecord.id)).where(
@@ -560,17 +612,13 @@ def remove_device_record(
         )
     )
     if open_attendance:
-        raise HTTPException(409, "Thiết bị đang được dùng cho ca mở; hãy check-out trước khi xóa")
+        raise CommandError(409, "Thiết bị đang được dùng cho ca mở; hãy check-out trước khi xóa")
     before = {
         "employee_id": item.employee_id,
         "device_name": item.device_name,
         "approved": item.approved,
         "active": item.active,
     }
-    linked_attendance = db.scalar(
-        select(func.count()).select_from(AttendanceRecord).where(AttendanceRecord.device_id == item.id)
-    )
-    archived = bool(linked_attendance)
     audit(
         db,
         "DEVICE_REMOVED",
@@ -578,15 +626,11 @@ def remove_device_record(
         ip,
         item,
         before=before,
-        after={"approved": False, "active": False, "archived": archived},
+        after={"deleted": True},
     )
-    if archived:
-        item.approved = False
-        item.active = False
-    else:
-        db.delete(item)
+    hard_delete_record(db, item)
     db.commit()
-    return {"id": device_id, "deleted": not archived, "archived": archived}
+    return {"id": device_id, "deleted": True, "archived": False}
 
 
 def query_my_devices(db: Session, user: User, pagination: Pagination):

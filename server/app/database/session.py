@@ -13,10 +13,8 @@ class Base(DeclarativeBase):
 
 def make_engine(url: str | None = None):
     database_url = url or get_settings().database_url
-    if database_url.startswith(("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://")):
-        return create_engine(database_url, pool_pre_ping=True)
     if not database_url.startswith("sqlite:///"):
-        raise ValueError("DATABASE_URL phải sử dụng SQLite (sqlite:///...) hoặc PostgreSQL (postgresql://...)")
+        raise ValueError("DATABASE_URL phải sử dụng SQLite (sqlite:///...)")
     database_path = sqlite_database_path(database_url)
     if database_path != Path(":memory:"):
         database_path.parent.mkdir(parents=True, exist_ok=True)

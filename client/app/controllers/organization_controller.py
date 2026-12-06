@@ -2,7 +2,7 @@
 
 from PySide6.QtWidgets import QMessageBox
 
-from app.network.api import ApiError
+from app.network.socket_client import SocketError
 from app.ui.dialogs import Field, FormDialog
 
 
@@ -15,7 +15,7 @@ class OrganizationControllerMixin:
                 self.api.request("GET", "/api/v1/departments", params={"active": True}),
                 self.api.request("GET", "/api/v1/positions", params={"active": True}),
             )
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.warning(self, "Không tải được danh mục", str(exc))
             return
         if not departments or not positions:
@@ -94,7 +94,7 @@ class OrganizationControllerMixin:
                     params={"active": not row["active"]},
                 )
                 self.load_table(table, "/api/v1/employees")
-            except ApiError as exc:
+            except SocketError as exc:
                 QMessageBox.warning(self, "Không cập nhật được nhân viên", str(exc))
 
     def create_department(self, table):
@@ -186,7 +186,7 @@ class OrganizationControllerMixin:
                 self.api.request("GET", "/api/v1/employees", params={"active": True}),
                 self.api.request("GET", "/api/v1/shifts", params={"active": True}),
             )
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.warning(self, "Không tải được danh mục", str(exc))
             return
         if not employees or not shifts:
@@ -214,7 +214,7 @@ class OrganizationControllerMixin:
             try:
                 self.api.request("POST", "/api/v1/shift-assignments", json=values)
                 self.load_table(table, "/api/v1/shift-assignments")
-            except ApiError as exc:
+            except SocketError as exc:
                 QMessageBox.warning(self, "Không phân ca được", str(exc))
 
     def approve_device(self, table, approved):
@@ -227,7 +227,7 @@ class OrganizationControllerMixin:
                     params={"approved": approved},
                 )
                 self.load_table(table, "/api/v1/devices")
-            except ApiError as exc:
+            except SocketError as exc:
                 QMessageBox.warning(self, "Không cập nhật được thiết bị", str(exc))
 
     def remove_device(self, table):
@@ -251,7 +251,7 @@ class OrganizationControllerMixin:
             )
             self.show_toast(notice)
             self.load_table(table, "/api/v1/devices")
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.warning(self, "Không xóa được thiết bị", str(exc))
 
     def deactivate(self, table, resource):
@@ -273,5 +273,5 @@ class OrganizationControllerMixin:
                     }[resource]
                 ),
             )
-        except ApiError as exc:
+        except SocketError as exc:
             QMessageBox.warning(self, "Không thực hiện được", str(exc))

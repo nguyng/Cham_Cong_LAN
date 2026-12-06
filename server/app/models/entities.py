@@ -1,5 +1,3 @@
-"""MOD-02 (Nguyễn Văn Nguyên - MSSV: 115201): Thiết kế CSDL & Tầng Model ORM SQLAlchemy (PostgreSQL / SQLite)."""
-
 import enum
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -57,9 +55,7 @@ class TimestampMixin:
 class Role(Base):
     __tablename__ = "roles"
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[RoleName] = mapped_column(
-        Enum(RoleName, native_enum=False), unique=True, index=True
-    )
+    name: Mapped[RoleName] = mapped_column(Enum(RoleName), unique=True, index=True)
     description: Mapped[str | None] = mapped_column(String(255))
 
 
@@ -125,6 +121,7 @@ class User(Base, TimestampMixin):
     role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), index=True)
     employee_id: Mapped[int | None] = mapped_column(ForeignKey("employees.id"), unique=True)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_root_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     failed_login_count: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -184,7 +181,7 @@ class AttendanceRecord(Base, TimestampMixin):
     check_out_geofence_distance_meters: Mapped[float | None] = mapped_column(Float)
     device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"))
     status: Mapped[AttendanceStatus] = mapped_column(
-        Enum(AttendanceStatus, native_enum=False), default=AttendanceStatus.OPEN
+        Enum(AttendanceStatus), default=AttendanceStatus.OPEN
     )
     late_minutes: Mapped[int] = mapped_column(Integer, default=0)
     early_leave_minutes: Mapped[int] = mapped_column(Integer, default=0)
@@ -210,7 +207,7 @@ class AttendanceAdjustment(Base, TimestampMixin):
     proposed_check_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(Text)
     status: Mapped[RequestStatus] = mapped_column(
-        Enum(RequestStatus, native_enum=False), default=RequestStatus.PENDING
+        Enum(RequestStatus), default=RequestStatus.PENDING
     )
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     review_note: Mapped[str | None] = mapped_column(Text)
@@ -250,7 +247,7 @@ class LeaveRequest(Base, TimestampMixin):
     days: Mapped[Decimal] = mapped_column(Numeric(6, 2))
     reason: Mapped[str] = mapped_column(Text)
     status: Mapped[RequestStatus] = mapped_column(
-        Enum(RequestStatus, native_enum=False), default=RequestStatus.PENDING, index=True
+        Enum(RequestStatus), default=RequestStatus.PENDING, index=True
     )
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     review_note: Mapped[str | None] = mapped_column(Text)

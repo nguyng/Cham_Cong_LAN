@@ -36,6 +36,9 @@ class Settings(BaseSettings):
             "10.0.0.0/8",
             "172.16.0.0/12",
             "127.0.0.0/8",
+            "::1/128",
+            "fc00::/7",
+            "fe80::/10",
         ]
     )
     allow_lan_ip_location_fallback: bool = True
@@ -44,29 +47,22 @@ class Settings(BaseSettings):
     company_longitude: float | None = Field(default=None, ge=-180, le=180)
     geofence_radius_meters: float = Field(default=200, ge=10, le=50_000)
     geofence_max_accuracy_meters: float = Field(default=250, ge=1, le=10_000)
-    cors_origins: list[str] = Field(default_factory=list)
     discovery_port: int = Field(default=37020, ge=1, le=65_535)
     random_check_interval_minutes: int = Field(default=120, ge=1, le=10_080)
     random_check_response_seconds: int = Field(default=180, ge=10, le=86_400)
     work_timezone: str = "Asia/Ho_Chi_Minh"
+    late_threshold_minutes: int = Field(default=15, ge=1, le=120)
     cleanup_interval_hours: int = Field(default=6, ge=1, le=168)
     idempotency_retention_hours: int = Field(default=24, ge=1, le=8_760)
     login_session_retention_days: int = Field(default=7, ge=1, le=3_650)
     backup_directory: str = "backups"
     report_pdf_font: str | None = None
     report_pdf_font_bold: str | None = None
-    tls_cert_file: str | None = None
-    tls_key_file: str | None = None
-
     @field_validator("database_url")
     @classmethod
     def sqlite_database_only(cls, value: str):
-        if value.startswith(("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://", "postgres://")):
-            if value.startswith("postgres://"):
-                return "postgresql://" + value.removeprefix("postgres://")
-            return value
         if not value.startswith("sqlite:///"):
-            raise ValueError("DATABASE_URL phải sử dụng SQLite hoặc PostgreSQL")
+            raise ValueError("DATABASE_URL phải sử dụng SQLite")
         raw_path = value.removeprefix("sqlite:///")
         if raw_path == ":memory:":
             return value
@@ -74,6 +70,14 @@ class Settings(BaseSettings):
         if not path.is_absolute():
             path = _environment_file().parent / path
         return f"sqlite:///{path.resolve().as_posix()}"
+
+    @field_validator("backup_directory")
+    @classmethod
+    def absolute_backup_directory(cls, value: str):
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            path = _environment_file().parent / path
+        return str(path.resolve())
 
     @field_validator("jwt_secret")
     @classmethod
