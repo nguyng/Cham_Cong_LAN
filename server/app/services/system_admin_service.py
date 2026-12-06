@@ -1,15 +1,14 @@
-"""MOD-01 & MOD-05 Service (Model Layer): System Settings, Admin Record Removal, Audit Logs, and Backups."""
+"""MOD-01 Service (Model Layer): System settings, record deletion, audit logs, clients, and backups."""
 
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.common import audit, now_utc
-from app.api.pagination import Pagination, paginated, paginated_rows
+from app.commands import CommandError
 from app.core.config import get_settings
 from app.models.entities import (
     AttendanceAdjustment,
@@ -21,10 +20,8 @@ from app.models.entities import (
     LeaveBalance,
     LeaveRequest,
     LeaveType,
-    LoginSession,
     Position,
     RandomCheck,
-    RequestStatus,
     Role,
     RoleName,
     SecurityAlert,
@@ -33,11 +30,15 @@ from app.models.entities import (
     SystemSetting,
     User,
 )
-from app.schemas.api import SettingIn
+from app.operations.common import audit, now_utc, protect_root_admin
+from app.operations.pagination import Pagination, paginated, paginated_rows
+from app.schemas.commands import SettingIn
 from app.services.backup import backup_database, restore_database
-from app.websocket.manager import manager
+from app.services.connection_manager import manager
+from app.services.hard_delete import hard_delete_record
 
 settings = get_settings()
+logger = logging.getLogger("attendance.server")
 
 ADMIN_REMOVABLE_MODELS = {
     "employees": Employee,
@@ -57,19 +58,15 @@ ADMIN_REMOVABLE_MODELS = {
     "settings": SystemSetting,
 }
 
-# Dữ liệu danh mục/tài khoản phải được giữ lại để báo cáo lịch sử không
-# mất liên kết. Nút Xóa sẽ lưu trữ các bản ghi này thay vì xóa vật lý.
-ADMIN_ARCHIVED_RESOURCES = {
-    "employees",
-    "departments",
-    "positions",
-    "shifts",
-    "leave-types",
-    "users",
-}
+
+def health_status(db: Session) -> dict:
+    """Verify database connectivity and return server health metadata."""
+    db.execute(select(1))
+    return {"status": "ok", "server_time": now_utc(), "version": "1.0.0"}
 
 
 def query_system_settings(db: Session, pagination: Pagination):
+    """Return configured system settings."""
     return paginated(
         db,
         select(SystemSetting).order_by(SystemSetting.key),
@@ -81,6 +78,7 @@ def query_system_settings(db: Session, pagination: Pagination):
 def upsert_system_setting(
     db: Session, key: str, payload: SettingIn, admin: User, ip: str
 ) -> dict:
+    """Create or update a system configuration key and write an audit record."""
     item = db.get(SystemSetting, key)
     if item:
         before = item.value
@@ -104,13 +102,17 @@ def upsert_system_setting(
     return {"key": key, **payload.model_dump()}
 
 
-def remove_or_archive_admin_record(
-    db: Session, resource: str, identifier: str, admin: User, ip: str
+def remove_admin_record(
+    db: Session,
+    resource: str,
+    identifier: str,
+    admin: User,
+    ip: str,
 ) -> None:
-    """Remove an Admin-selected record while preserving required business history."""
+    """Remove an Admin-selected record while protecting root and active Admin continuity."""
     model = ADMIN_REMOVABLE_MODELS.get(resource)
     if model is None:
-        raise HTTPException(404, "Chức năng này không hỗ trợ xóa")
+        raise CommandError(404, "Chức năng này không hỗ trợ xóa")
 
     if model is SystemSetting:
         item = db.get(model, identifier)
@@ -118,14 +120,15 @@ def remove_or_archive_admin_record(
         try:
             record_id = int(identifier)
         except ValueError:
-            raise HTTPException(400, "Mã bản ghi không hợp lệ") from None
+            raise CommandError(400, "Mã bản ghi không hợp lệ") from None
         item = db.get(model, record_id)
     if not item:
-        raise HTTPException(404, "Không tìm thấy dữ liệu cần xóa")
+        raise CommandError(404, "Không tìm thấy dữ liệu cần xóa")
 
     if isinstance(item, User):
+        protect_root_admin(item, admin)
         if item.id == admin.id:
-            raise HTTPException(409, "Không thể xóa tài khoản Admin đang đăng nhập")
+            raise CommandError(409, "Không thể xóa tài khoản Admin đang đăng nhập")
         if item.active and item.role.name == RoleName.ADMIN:
             active_admins = db.scalar(
                 select(func.count(User.id))
@@ -133,58 +136,28 @@ def remove_or_archive_admin_record(
                 .where(User.active.is_(True), Role.name == RoleName.ADMIN)
             )
             if active_admins <= 1:
-                raise HTTPException(409, "Hệ thống phải còn ít nhất một Admin hoạt động")
+                raise CommandError(409, "Hệ thống phải còn ít nhất một Admin hoạt động")
     if isinstance(item, Employee) and item.id == admin.employee_id:
-        raise HTTPException(409, "Không thể xóa hồ sơ của Admin đang đăng nhập")
+        raise CommandError(409, "Không thể xóa hồ sơ của Admin đang đăng nhập")
     if isinstance(item, Employee):
-        open_attendance = db.scalar(
-            select(func.count(AttendanceRecord.id)).where(
-                AttendanceRecord.employee_id == item.id,
-                AttendanceRecord.check_out_at.is_(None),
-            )
-        )
-        if open_attendance:
-            raise HTTPException(409, "Nhân viên đang có ca mở; hãy check-out trước khi xóa")
-    if isinstance(item, LeaveRequest) and item.status == RequestStatus.APPROVED:
-        raise HTTPException(409, "Hãy hủy đơn nghỉ đã duyệt trước khi xóa")
-    if isinstance(item, LeaveBalance) and item.used_days:
-        raise HTTPException(409, "Quỹ phép đã phát sinh ngày nghỉ nên không thể xóa")
-
-    archived = resource in ADMIN_ARCHIVED_RESOURCES
+        linked_user = db.scalar(select(User).where(User.employee_id == item.id))
+        if linked_user:
+            protect_root_admin(linked_user, admin)
     before = {"identifier": identifier}
-    if archived:
-        before["active"] = item.active
-        item.active = False
-        if isinstance(item, Employee):
-            linked_user = db.scalar(select(User).where(User.employee_id == item.id))
-            if linked_user:
-                linked_user.active = False
-                db.query(LoginSession).filter(
-                    LoginSession.user_id == linked_user.id,
-                    LoginSession.revoked_at.is_(None),
-                ).update({LoginSession.revoked_at: now_utc()})
-        elif isinstance(item, User):
-            db.query(LoginSession).filter(
-                LoginSession.user_id == item.id,
-                LoginSession.revoked_at.is_(None),
-            ).update({LoginSession.revoked_at: now_utc()})
-    else:
-        db.delete(item)
-
+    hard_delete_record(db, item)
     audit(
         db,
-        "ADMIN_RECORD_ARCHIVED" if archived else "ADMIN_RECORD_DELETED",
+        "ADMIN_RECORD_DELETED",
         admin,
         ip,
         item,
         before=before,
-        after={"active": False} if archived else None,
     )
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(
+        raise CommandError(
             409,
             "Dữ liệu đang được bản ghi khác sử dụng. Hãy xóa dữ liệu liên quan trước.",
         ) from None
@@ -193,6 +166,7 @@ def remove_or_archive_admin_record(
 def query_audit_logs(
     db: Session, pagination: Pagination, limit: int | None = None
 ):
+    """Query system audit log entries in reverse chronological order."""
     query = select(AuditLog).order_by(AuditLog.created_at.desc())
     if limit is not None and pagination.page is None:
         query = query.limit(limit)
@@ -213,7 +187,9 @@ def query_audit_logs(
 
 
 def query_connected_clients(db: Session, pagination: Pagination):
+    """Return active realtime TCP client connections and their IP addresses."""
     connection_counts = manager.connection_counts()
+    connection_ips = manager.connection_ips()
     if not connection_counts:
         return paginated_rows([], pagination)
     users = db.scalars(
@@ -226,6 +202,7 @@ def query_connected_clients(db: Session, pagination: Pagination):
             "role": user.role.name.value,
             "employee_id": user.employee_id,
             "connections": connection_counts[user.id],
+            "ip_addresses": connection_ips.get(user.id, []),
         }
         for user in users
     ]
@@ -233,16 +210,19 @@ def query_connected_clients(db: Session, pagination: Pagination):
 
 
 def perform_database_backup(db: Session, admin: User, ip: str) -> dict:
+    """Create a verified SQLite backup snapshot and audit the action."""
     try:
         path = backup_database()
-    except (OSError, RuntimeError, ValueError) as exc:
-        raise HTTPException(500, f"Sao lưu thất bại: {exc}") from exc
+    except (OSError, RuntimeError, ValueError):
+        logger.exception("Database backup failed")
+        raise CommandError(500, "Không thể tạo bản sao lưu.") from None
     audit(db, "DATABASE_BACKUP", admin, ip, after={"filename": path.name})
     db.commit()
     return {"filename": path.name, "created_at": now_utc()}
 
 
 def list_database_backups(pagination: Pagination):
+    """List available SQLite backup files sorted from newest to oldest."""
     directory = Path(settings.backup_directory).resolve()
     if not directory.exists():
         return paginated_rows([], pagination)
@@ -261,12 +241,14 @@ def list_database_backups(pagination: Pagination):
 def perform_database_restore(
     db: Session, filename: str, admin: User, ip: str
 ) -> dict:
+    """Restore the SQLite database from a validated backup file."""
     if Path(filename).name != filename:
-        raise HTTPException(400, "Tên tệp không hợp lệ")
+        raise CommandError(400, "Tên tệp không hợp lệ")
     audit(db, "DATABASE_RESTORE_REQUESTED", admin, ip, after={"filename": filename})
     db.commit()
     try:
         restore_database(Path(settings.backup_directory) / filename)
-    except (OSError, ValueError, RuntimeError) as exc:
-        raise HTTPException(500, f"Khôi phục thất bại: {exc}") from exc
+    except (OSError, ValueError, RuntimeError):
+        logger.exception("Database restore failed")
+        raise CommandError(500, "Không thể khôi phục dữ liệu.") from None
     return {"status": "restored", "filename": filename}
