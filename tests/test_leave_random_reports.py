@@ -1,8 +1,18 @@
-from datetime import date, timedelta
+import os
+import subprocess
+import sys
+from datetime import date, time, timedelta
 from io import BytesIO
+from pathlib import Path
 
 from app.database.session import SessionLocal
-from app.models.entities import Employee, LeaveBalance, RandomCheck
+from app.models.entities import (
+    Employee,
+    LeaveBalance,
+    RandomCheck,
+    Shift,
+    ShiftAssignment,
+)
 from app.services.reporting import excel_report, pdf_report, register_pdf_fonts
 from openpyxl import load_workbook
 from reportlab.pdfbase import pdfmetrics
@@ -84,10 +94,65 @@ def test_shift_assignment_rejects_invalid_or_empty_schedule(client, manager_head
     )
 
 
-def test_random_check_response_and_alert_review(client, employee_headers, manager_headers):
+def test_shift_assignment_rejects_duplicate_day_with_another_shift(
+    client, manager_headers
+):
+    work_date = date.today() + timedelta(days=1)
+    with SessionLocal.begin() as db:
+        employee = db.query(Employee).filter_by(employee_code="NV001").one()
+        first_shift = Shift(
+            code="LOCK-A",
+            name="Ca khóa A",
+            start_time=time(8, 0),
+            end_time=time(17, 0),
+        )
+        second_shift = Shift(
+            code="LOCK-B",
+            name="Ca khóa B",
+            start_time=time(13, 0),
+            end_time=time(22, 0),
+        )
+        db.add_all([first_shift, second_shift])
+        db.flush()
+        db.add(
+            ShiftAssignment(
+                employee_id=employee.id,
+                shift_id=first_shift.id,
+                work_date=work_date,
+            )
+        )
+        employee_id = employee.id
+        second_shift_id = second_shift.id
+
+    response = client.post(
+        "/api/v1/shift-assignments",
+        json={
+            "employee_id": employee_id,
+            "shift_id": second_shift_id,
+            "start_date": str(work_date),
+            "end_date": str(work_date),
+            "weekdays": [work_date.weekday()],
+        },
+        headers=manager_headers,
+    )
+    assert response.status_code == 409
+    assert "Ngày trùng lịch" in response.json()["detail"]
+
+
+def test_random_check_response_and_alert_review(
+    client, employee_headers, manager_headers, monkeypatch
+):
+    from app.services.connection_manager import manager
+
+    sent_notifications = []
+
+    async def capture_notification(user_id, payload):
+        sent_notifications.append((user_id, payload))
+
+    monkeypatch.setattr(manager, "send_user", capture_notification)
     with SessionLocal() as db:
         employee_id = db.query(Employee).filter_by(employee_code="NV001").one().id
-    # WebSocket không kết nối nên token thách thức không bị lộ qua HTTP; tạo challenge kiểm thử riêng.
+    # No realtime socket is connected, so build a challenge directly for this test.
     from datetime import UTC, datetime, timedelta
 
     from app.core.security import hash_token
@@ -107,6 +172,52 @@ def test_random_check_response_and_alert_review(client, employee_headers, manage
     )
     assert response.status_code == 200
     assert response.json()["result"] == "VERIFIED"
+    notifications = client.get("/api/v1/notifications", headers=employee_headers)
+    assert notifications.status_code == 200
+    notification_rows = notifications.json()
+    item = notification_rows["items"][0] if isinstance(notification_rows, dict) else notification_rows[0]
+    assert item["title"] == "Random Check đã xác nhận"
+    assert item["category"] == "RANDOM_CHECK"
+    assert "đã xác nhận hiện diện" in item["message"]
+    assert sent_notifications[0][1] == {
+        "type": "notification_created",
+        "notification_id": item["id"],
+    }
+
+
+def test_notification_created_realtime_refreshes_employee_notification_table():
+    root = Path(__file__).resolve().parents[1]
+    script = r"""
+from app.ui.session_lifecycle import SessionLifecycleMixin
+
+class NotificationTable:
+    def property(self, name):
+        return "Thông báo" if name == "page_name" else None
+
+class NotificationWindow(SessionLifecycleMixin):
+    def __init__(self):
+        self.table = NotificationTable()
+        self.table_pagination = {self.table: {}}
+        self.loaded = []
+    def load_table(self, table, endpoint):
+        self.loaded.append((table, endpoint))
+
+window = NotificationWindow()
+window.realtime_message({"type": "notification_created", "notification_id": 1})
+assert window.loaded == [(window.table, "/api/v1/notifications")]
+"""
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(root / "client")
+    environment["QT_QPA_PLATFORM"] = "offscreen"
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_excel_pdf_exports(

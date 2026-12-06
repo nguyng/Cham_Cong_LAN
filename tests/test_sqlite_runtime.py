@@ -50,7 +50,11 @@ def test_relative_sqlite_path_is_resolved_to_server_directory():
 
 def test_geofencing_requires_company_coordinates():
     with pytest.raises(ValidationError, match="COMPANY_LATITUDE"):
-        Settings(geofencing_enabled=True)
+        Settings(
+            geofencing_enabled=True,
+            company_latitude=None,
+            company_longitude=None,
+        )
 
     settings = Settings(
         geofencing_enabled=True,

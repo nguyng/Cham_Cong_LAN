@@ -1,6 +1,5 @@
 from datetime import UTC, date, datetime, time, timedelta
 
-from app.api.common import business_days_by_year
 from app.core.security import hash_token
 from app.database.session import SessionLocal
 from app.models.entities import (
@@ -11,6 +10,7 @@ from app.models.entities import (
     SecurityAlert,
     Shift,
 )
+from app.operations.common import business_days_by_year
 
 
 def _future_workday() -> date:
@@ -100,6 +100,12 @@ def test_cross_year_leave_uses_each_year_balance(
         headers=manager_headers,
     )
     assert approved.status_code == 200, approved.text
+    duplicate_review = client.post(
+        f"/api/v1/leaves/{leave_id}/review",
+        json={"approve": False, "note": "Duyệt lần hai không được ghi đè"},
+        headers=manager_headers,
+    )
+    assert duplicate_review.status_code == 409
     with SessionLocal() as db:
         balances = {
             item.year: item.used_days
@@ -157,6 +163,11 @@ def test_random_check_requires_open_attendance_and_links_record(
     assert checked_in.status_code == 201
     triggered = client.post(f"/api/v1/random-checks/{employee_id}", headers=manager_headers)
     assert triggered.status_code == 201
+    duplicate_trigger = client.post(
+        f"/api/v1/random-checks/{employee_id}",
+        headers=manager_headers,
+    )
+    assert duplicate_trigger.status_code == 409
     with SessionLocal() as db:
         item = db.get(RandomCheck, triggered.json()["id"])
         assert item.attendance_id == checked_in.json()["id"]
@@ -181,8 +192,16 @@ def test_late_random_check_response_creates_alert(client, employee_headers):
         headers=employee_headers,
     )
     assert response.status_code == 410
+    second_response = client.post(
+        "/api/v1/random-checks/respond",
+        json={"challenge_token": raw_token},
+        headers=employee_headers,
+    )
+    assert second_response.status_code == 404
     with SessionLocal() as db:
-        alert = db.query(SecurityAlert).filter_by(alert_type="RANDOM_CHECK_MISSED").one()
+        alerts = db.query(SecurityAlert).filter_by(alert_type="RANDOM_CHECK_MISSED").all()
+        assert len(alerts) == 1
+        alert = alerts[0]
         assert alert.evidence["random_check_id"] == check_id
 
 
@@ -252,6 +271,33 @@ def test_inactive_device_must_be_registered_again_before_approval(
         headers=manager_headers,
     )
     assert response.status_code == 409
+
+
+def test_department_rejects_missing_or_cross_department_manager(client, admin_headers):
+    missing = client.post(
+        "/api/v1/departments",
+        json={
+            "code": "MGR-MISSING",
+            "name": "Phòng quản lý không hợp lệ",
+            "manager_employee_id": 999_999,
+        },
+        headers=admin_headers,
+    )
+    assert missing.status_code == 409
+    assert "Người quản lý" in missing.json()["detail"]
+
+    with SessionLocal() as db:
+        employee_id = db.query(Employee).filter_by(employee_code="NV001").one().id
+    cross_department = client.post(
+        "/api/v1/departments",
+        json={
+            "code": "MGR-CROSS",
+            "name": "Phòng quản lý khác nhân viên",
+            "manager_employee_id": employee_id,
+        },
+        headers=admin_headers,
+    )
+    assert cross_department.status_code == 409
 
 
 def test_employee_rejects_missing_or_inactive_catalog_references(client, admin_headers):
